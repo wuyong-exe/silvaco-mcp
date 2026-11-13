@@ -196,7 +196,7 @@ SSF ASCII 文件是**按行记录**的文本，每行首 token 是记录类型�
 
 以下四条都直接来自 2026-11-13 的实跑，直接影响 MCP 的行为设计。
 
-### 5.1 `extract` 是 DeckBuild 的命令，Atlas 会静默忽略
+### 4.1 `extract` 是 DeckBuild 的命令，Atlas 会静默忽略
 
 用 `silvaco.exe atlas deck.in` 运行含 `extract` 的 deck：
 
@@ -211,7 +211,7 @@ SSF ASCII 文件是**按行记录**的文本，每行首 token 是记录类型�
 保留 `results.final` / `.dat` 解析（外部 DeckBuild 产出仍可读），
 `read_results` 另给出纯统计的 `metrics`，并明确标注不是 extract 替代品。
 
-### 5.2 多求解器 deck 无法用启动器运行
+### 4.2 多求解器 deck 无法用启动器运行
 
 `go athena` 之后又 `go atlas` 的 deck（语料中 751 个含多条 `go`），
 用 `silvaco.exe athena` 运行时，Atlas 段落的 `models` / `contact` / `solve` / `log`
@@ -220,7 +220,7 @@ SSF ASCII 文件是**按行记录**的文本，每行首 token 是记录类型�
 **设计含义**：`run_deck` 检测到多个不同求解器时默认拒绝，提示拆分；
 `check_deck` 报 `multi-simulator` 错误。
 
-### 5.3 启动器退出码不可信
+### 4.3 启动器退出码不可信
 
 `silvaco.exe atlas bad.in`（含非法语句）返回 **退出码 0**，stdout 里有
 `** ERROR #  1, in line #  2 **` 与 `ATLAS version 5.30.0.R aborted at ...`。
@@ -229,7 +229,7 @@ SSF ASCII 文件是**按行记录**的文本，每行首 token 是记录类型�
 **设计含义**：成功判定只看 stdout 的 `finished at` / `aborted at` / `ERROR #`，
 不看退出码。
 
-### 5.4 `-exit-code` 与 `-WV` 在本机不可用
+### 4.4 `-exit-code` 与 `-WV` 在本机不可用
 
 ```
 C:\sedatools\exe\silvaco.exe -exit-code atlas -h
@@ -241,6 +241,27 @@ Can not find a version of silvaco for Windows (x86_64-windows).
 
 **设计含义**：不要依赖 `-exit-code` 拿真实退出码，也不要依赖 `-WV/-WVs` 枚举版本；
 版本枚举改为扫描 `lib/<app>/*` 目录（`detect.py` 已如此实现）。
+
+### 4.5 Athena 与 Atlas 的结束标记不同（2026-11-13 补充）
+
+真实 Athena 案例（热氧化鸟嘴，`anoxex01m.str`）实测：
+
+- **成功时什么都不打印**：没有 `finished at`，stdout 以语句回显结束
+- **独立运行模式下 `GO` / `TONYPLOT` 行被忽略**，且有明确提示
+  （`GO line is ignored in stand-alone mode.`）
+- 失败签名是 `SYNTAX ERROR in file ...` + `xxx is not a legal command`
+- 退出码同样恒为 0
+
+因此成功判据必须**求解器无关**：非零退出码、`aborted`、`** ERROR #`、
+`SYNTAX ERROR`、`is not a legal command` 任一出现即失败；
+退出码 0 且无失败签名即完成，`finished at` 仅作为 Atlas 的额外佐证。
+（实现见 `runner.classify`；首版判据曾把成功 Athena 作业误判为 failed。）
+
+另实测 Athena 的 `.str` 场量编号与 **Atlas 完全不同**
+（鸟嘴样本出现 0/1/8/9/11/12/14/19/50/51，语义未核实），现有码表不适用，
+只保留 `code:<n>` 原始通道；材料标识 1=SiO2、2=Nitride、3=Silicon
+沿用 TonyPlotPy 目录（3=Silicon、91=Electrode 已在 Atlas 样本验证）。
+工艺结构的可视化以**材料图**为主（`render_materials`），而非场量云图。
 
 ---
 

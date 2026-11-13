@@ -10,9 +10,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..errors import SilvacoError
+from ..fields import STRUCTURE_FIELDS
 from ..log import read_curves
 from ..models import CurveSet, Structure
-from ..render import render_curves, render_field
+from ..render import render_curves, render_field, render_materials
 from ..structure import read_structure
 from .extract import ExtractResult, read_extract
 from .workspace import CaseWorkspace
@@ -137,18 +138,44 @@ def collect_results(
             })
 
     if collected.structure is not None:
-        chosen_field = field_code if field_code is not None else default_field(collected.structure)
-        try:
-            data = render_field(collected.structure, chosen_field, dpi=dpi)
-        except (ValueError, SilvacoError) as error:
-            collected.notes.append(f"云图出图失败: {error}")
+        # 材料结构图：工艺仿真（如鸟嘴剖面）的主要输出形态
+        distinct_materials = set(collected.structure.region_materials.values())
+        if len(distinct_materials) > 1:
+            try:
+                data = render_materials(collected.structure, dpi=dpi)
+            except (ValueError, SilvacoError) as error:
+                collected.notes.append(f"材料图出图失败: {error}")
+            else:
+                target = workspace.results / "materials.png"
+                target.write_bytes(data)
+                collected.pngs.append({
+                    "kind": "materials", "path": str(target), "bytes": len(data),
+                })
+
+        known_fields = [
+            code for code in collected.structure.field_codes
+            if code in STRUCTURE_FIELDS and code != 513
+        ]
+        if known_fields:
+            chosen_field = (
+                field_code if field_code is not None else default_field(collected.structure)
+            )
+            try:
+                data = render_field(collected.structure, chosen_field, dpi=dpi)
+            except (ValueError, SilvacoError) as error:
+                collected.notes.append(f"云图出图失败: {error}")
+            else:
+                target = workspace.results / f"field-{chosen_field}.png"
+                target.write_bytes(data)
+                collected.pngs.append({
+                    "kind": "field", "path": str(target), "bytes": len(data),
+                    "code": chosen_field,
+                })
         else:
-            target = workspace.results / f"field-{chosen_field}.png"
-            target.write_bytes(data)
-            collected.pngs.append({
-                "kind": "field", "path": str(target), "bytes": len(data),
-                "code": chosen_field,
-            })
+            collected.notes.append(
+                "未发现已收录的场量码（Athena 场量编号与 Atlas 不同，码表待补充），"
+                "仅输出材料结构图"
+            )
 
     return collected
 

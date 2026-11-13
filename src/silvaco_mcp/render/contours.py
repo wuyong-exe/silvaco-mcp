@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import numpy as np
-from matplotlib.collections import LineCollection
+from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.colors import LogNorm, Normalize, SymLogNorm
+from matplotlib.patches import Patch
 from matplotlib.tri import Triangulation
 
 from ..fields import describe_structure_code
@@ -13,6 +14,21 @@ from .style import colormap, new_figure, style, to_png
 
 #: Atlas 材料号中电极材料的约定值（实测 r 记录：r 2 91 / r 3 91）
 ELECTRODE_MATERIAL = 91
+
+#: SSF 区域材料标识 → 名称/配色。编号取自 TonyPlotPy 的
+#: material_renderer（MIT，见 NOTICE）；Atlas 侧 3=Silicon、91=Electrode
+#: 已在本机 .str 上验证。
+MATERIAL_TABLE: dict[int, tuple[str, str]] = {
+    0: ("Gas", "#e2e8f0"),
+    1: ("SiO2", "#00b2ff"),
+    2: ("Nitride", "#c4b5fd"),
+    3: ("Silicon", "#a7d7b8"),
+    4: ("Polysilicon", "#ffff00"),
+    5: ("Oxynitride", "#b6c9ef"),
+    6: ("Aluminum", "#e5b7b7"),
+    8: ("GaAs", "#d6c5a4"),
+    91: ("Electrode", "#f0af65"),
+}
 
 
 def render_field(
@@ -125,6 +141,97 @@ def _levels(
     if scale == "log":
         return np.geomspace(max(vmin, 1e-30), vmax, count)
     return np.linspace(vmin, vmax, count)
+
+
+def render_materials(
+    structure: Structure,
+    *,
+    width_in: float = 6.2,
+    height_in: float = 4.4,
+    dpi: int = 150,
+) -> bytes:
+    """按 SSF 材料标识填充三角网格，画出工艺结构图（如鸟嘴剖面）。
+
+    颜色来自 ``MATERIAL_TABLE``；未收录的材料以 ``Material <n>`` 命名。
+    材料交界处（相邻三角形区域不同）画细线轮廓。
+    """
+    xy = structure.xy
+    triangles = structure.triangles
+    if triangles.size == 0:
+        raise ValueError("网格为空，无法绘制材料图")
+
+    region_of = structure.triangle_regions
+    material_of_region = structure.region_materials
+    triangle_material = np.array(
+        [material_of_region.get(int(r), -1) for r in region_of], dtype=int
+    )
+
+    with style():
+        figure = new_figure(width_in, height_in, dpi)
+        axes = figure.add_subplot(1, 1, 1)
+        legend_items: list[Patch] = []
+        for material in sorted(set(triangle_material.tolist())):
+            mask = triangle_material == material
+            if not np.any(mask):
+                continue
+            name, color = MATERIAL_TABLE.get(
+                material, (f"Material {material}", "#cbd5e1")
+            )
+            axes.add_collection(
+                PolyCollection(
+                    xy[triangles[mask]],
+                    facecolor=color,
+                    edgecolor="none",
+                    linewidth=0,
+                    antialiased=False,
+                    zorder=2,
+                )
+            )
+            legend_items.append(Patch(facecolor=color, label=name))
+
+        interface = _region_interface_segments(triangles, region_of)
+        if interface.size:
+            axes.add_collection(
+                LineCollection(xy[interface], colors="#303030", linewidths=0.6, zorder=3)
+            )
+        boundary = boundary_segments(triangles)
+        if boundary.size:
+            axes.add_collection(
+                LineCollection(xy[boundary], colors="#303030", linewidths=0.8, zorder=3)
+            )
+
+        axes.set_aspect("equal")
+        axes.set_xlabel("X (um)")
+        axes.set_ylabel("Y (um)")
+        axes.set_title("Materials")
+        if legend_items:
+            axes.legend(handles=legend_items, frameon=False, loc="best")
+        figure.tight_layout(pad=0.5)
+        return to_png(figure, dpi)
+
+
+def _region_interface_segments(
+    triangles: np.ndarray, regions: np.ndarray
+) -> np.ndarray:
+    """相邻三角形属于不同区域（即材料交界）的边。"""
+    if triangles.size == 0:
+        return np.empty((0, 2), dtype=int)
+    edge_pairs = np.vstack(
+        (triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]])
+    )
+    region_pairs = np.concatenate((regions, regions, regions))
+    edges = np.sort(edge_pairs, axis=1)
+    order = np.lexsort((edges[:, 1], edges[:, 0]))
+    edges = edges[order]
+    region_pairs = region_pairs[order]
+    unique, first = np.unique(edges, axis=0, return_index=True)
+    counts = np.diff(np.append(first, edges.shape[0]))
+    region_sets = [region_pairs[start:start + n] for start, n in zip(first, counts)]
+    interface = [
+        index for index, values in enumerate(region_sets)
+        if len(np.unique(values)) > 1
+    ]
+    return unique[interface] if interface else np.empty((0, 2), dtype=int)
 
 
 def boundary_segments(triangles: np.ndarray) -> np.ndarray:

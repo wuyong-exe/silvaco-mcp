@@ -54,6 +54,29 @@ def test_classify_success() -> None:
     assert diag == []
 
 
+def test_classify_athena_success_without_marker() -> None:
+    """Athena 成功时不打印任何结束标记（实测），退出码 0 即完成。"""
+    text = (
+        "GO line is ignored in stand-alone mode.\n"
+        "Solving time (hh:mm:ss.t)  01:30:00.0\n"
+        "TONYPLOT line is ignored in stand-alone mode.\n"
+    )
+    state, diag = classify(0, text)
+    assert state == "done"
+    assert diag == []
+
+
+def test_classify_athena_syntax_error() -> None:
+    text = (
+        "SYNTAX ERROR in file athena_bad.in\n"
+        "\tthis_is_not_a_command is not a legal command\n"
+    )
+    state, diag = classify(0, text)
+    assert state == "failed"
+    assert any("失败签名" in item for item in diag)
+    assert any("not a legal command" in item for item in diag)
+
+
 def test_classify_aborted_with_error() -> None:
     text = (
         " ** ERROR #  1, in line #  2 **\n"
@@ -66,8 +89,8 @@ def test_classify_aborted_with_error() -> None:
     assert "Invalid card type" in diag[0]
 
 
-def test_classify_without_marker_is_failed() -> None:
-    state, diag = classify(0, "nothing useful")
+def test_classify_nonzero_exit_is_failed() -> None:
+    state, diag = classify(1, "some output")
     assert state == "failed"
     assert diag
 

@@ -8,7 +8,8 @@
 - 许可证：MIT（Copyright (c) 2026 TonyPlotPy contributors）
 
 参考的具体文件为 `src/plotting/log_reader.py`、`src/plotting/atlas_engine.py`
-与 `src/plotting/field_catalog.py`。
+与 `src/plotting/field_catalog.py`。SSF 区域材料标识表（1=SiO2、2=Nitride、
+3=Silicon 等）及材料配色取自 `src/plotting/material_renderer.py`。
 
 本仓库**不包含** TonyPlotPy 的源代码；解析逻辑按本项目的接口与错误处理约定
 重新实现（见 `src/silvaco_mcp/ssf.py`、`log.py`、`structure.py`、`fields.py`）。

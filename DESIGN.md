@@ -306,6 +306,15 @@ Can not find a version of silvaco for Windows (x86_64-windows).
 没有可信退出码**。执行层应围绕"**单求解器 + 单次运行 + 自己校验**"组织。
 若要恢复前两项，唯一方向是让 DeckBuild 以批处理方式跑通——属尚未立项的研究任务。
 
+#### 4.6.6 Athena 无结束标记（2026-11-13 补充）
+
+真实 Athena 案例（热氧化鸟嘴）实测：成功时**不打印任何结束标记**，
+失败签名是 `SYNTAX ERROR` / `is not a legal command`，退出码同样恒为 0。
+成功判据已改为**求解器无关**（非零退出码 / `aborted` / 任一失败签名即失败），
+`finished at` 仅作为 Atlas 的额外佐证。另实测 Athena `.str` 场量编号与 Atlas
+完全不同且语义未核实，工艺结构以**材料图**可视化（材料标识沿用 TonyPlotPy 目录）。
+详见 `docs/FORMAT.md` §4.5。
+
 ---
 
 ## 5. 总体架构：三层分离

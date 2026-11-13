@@ -7,7 +7,7 @@ import pytest
 
 from silvaco_mcp.errors import FieldNotFound
 from silvaco_mcp.log import read_curves
-from silvaco_mcp.render import render_curves, render_field
+from silvaco_mcp.render import render_curves, render_field, render_materials
 from silvaco_mcp.structure import read_structure
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -44,6 +44,13 @@ def test_render_field_missing_code(fixtures: Path) -> None:
     structure = read_structure(fixtures / "minimal_str.ssf")
     with pytest.raises(FieldNotFound):
         render_field(structure, 211)
+
+
+def test_render_materials_produces_png(fixtures: Path) -> None:
+    structure = read_structure(fixtures / "minimal_str.ssf")
+    data = render_materials(structure)
+    assert data.startswith(PNG_MAGIC)
+    assert len(data) > 5000
 
 
 def test_rendering_does_not_mutate_model(fixtures: Path) -> None:

@@ -26,6 +26,13 @@ from .jobs import JobRecord, JobRegistry
 from .workspace import CaseWorkspace
 
 _ERROR_RE = re.compile(r"\*\*\s*ERROR #\s*(\d+),\s*in line #\s*(\d+)\s*\*\*")
+#: 求解器无关的失败签名。实测：Atlas 用 `** ERROR #`，Athena 用
+#: `SYNTAX ERROR` / `is not a legal command`；两者的退出码都恒为 0。
+_FAILURE_SIGNATURES: tuple[re.Pattern[str], ...] = (
+    _ERROR_RE,
+    re.compile(r"SYNTAX ERROR", re.IGNORECASE),
+    re.compile(r"is not a legal command", re.IGNORECASE),
+)
 _TAIL_BYTES = 64 * 1024
 
 
@@ -43,7 +50,13 @@ def tail_text(path: Path, max_bytes: int = _TAIL_BYTES) -> str:
 
 
 def classify(returncode: int | None, text: str) -> tuple[str, list[str]]:
-    """按 stdout 判定成功/失败，并抽取错误诊断。"""
+    """按 stdout 判定成功/失败，并抽取错误诊断。
+
+    **求解器无关**：Atlas 成功时打印 ``finished at``，Athena 成功时
+    **什么都不打印**（实测），因此"没有 finished"本身不是失败证据。
+    失败依据是：非零退出码、``aborted``，或任一失败签名
+    （``** ERROR #`` / ``SYNTAX ERROR`` / ``is not a legal command``）。
+    """
     diagnosis: list[str] = []
     lines = text.splitlines()
     for index, line in enumerate(lines):
@@ -61,16 +74,23 @@ def classify(returncode: int | None, text: str) -> tuple[str, list[str]]:
             + (f": {message}" if message else "")
         )
 
-    aborted = "aborted at" in text
-    finished = "finished at" in text
+    for pattern in _FAILURE_SIGNATURES[1:]:
+        for line in lines:
+            if pattern.search(line):
+                diagnosis.append(f"失败签名: {line.strip()[:120]}")
+                break  # 每种签名只记一条，避免刷屏
 
-    if aborted:
+    if "aborted" in text.lower():
         return "failed", diagnosis or ["求解器异常终止（aborted）"]
-    if returncode not in (0, None) and not finished:
+    if returncode not in (0, None):
         return "failed", diagnosis or [f"进程退出码 {returncode}"]
-    if finished:
+    if diagnosis:
+        return "failed", diagnosis
+
+    if "finished at" in text:
         return "done", diagnosis
-    return "failed", diagnosis or ["未检测到 finished 标记，无法确认求解完成"]
+    # Athena 等求解器成功时不打印结束标记；退出码 0 且无失败签名即视为完成
+    return "done", diagnosis
 
 
 class JobRunner:
