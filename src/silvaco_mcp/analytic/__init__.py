@@ -5,6 +5,7 @@ from __future__ import annotations
 from .compare import Deviation, compare, compare_curve
 from .ideal import (
     EPS0,
+    EPS0_CM,
     EPS_R_SI,
     EPS_R_SIO2,
     K_B,
@@ -22,6 +23,7 @@ from .ideal import (
 
 __all__ = [
     "EPS0",
+    "EPS0_CM",
     "EPS_R_SI",
     "EPS_R_SIO2",
     "K_B",
