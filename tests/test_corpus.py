@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from silvaco_mcp.errors import EmptyDataError, NotCurveFile
+from silvaco_mcp.fields import MAGNITUDE_TRIPLETS
 from silvaco_mcp.log import read_curves
 from silvaco_mcp.structure import read_structure
 
@@ -110,6 +111,27 @@ def test_curve_values_are_finite(corpus: Path) -> None:
         if checked >= 50:
             break
     assert checked > 0
+
+
+def test_current_fields_if_present() -> None:
+    """本机实跑、solve 后再 save 的样本：验证电流与电场的幅值-分量关系。
+
+    ``read_structure`` 内部会对四个电流三元组做 |J| == hypot(Jx, Jy) 自检，
+    因此"能读出来"本身就等价于校验通过。
+    """
+    path = Path(__file__).resolve().parents[1] / "runs/probe/currents/currents_1.str"
+    if not path.is_file():
+        pytest.skip("未找到带电流场量的 .str 样本")
+
+    structure = read_structure(path)
+    for magnitude, x_code, y_code in MAGNITUDE_TRIPLETS:
+        assert structure.has(magnitude), f"缺少幅值码 {magnitude}"
+        assert structure.has(x_code), f"缺少 X 分量码 {x_code}"
+        assert structure.has(y_code), f"缺少 Y 分量码 {y_code}"
+
+    # 电场幅值与分量同样应满足模关系
+    expected = np.hypot(structure.field(120), structure.field(121))
+    np.testing.assert_allclose(structure.field(103), expected, rtol=2e-3, atol=1e-3)
 
 
 def test_probe_structure_if_present() -> None:
