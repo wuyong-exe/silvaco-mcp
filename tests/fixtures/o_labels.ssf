@@ -1,0 +1,9 @@
+v ATLAS
+# This file was created by ATLAS version 5.30.0.R on Fri Nov 13 14:43:46 2026.
+#SSF 2.0 generic
+y 1 15
+f 2 "gate" "substrate" 
+p 3 2 20 3000
+o 1 temperature(K)
+d 0.0 0.0 300.0
+d 1.0 1.0e-9 310.0

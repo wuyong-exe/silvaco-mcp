@@ -1,0 +1,45 @@
+# NOTICE
+
+本项目的 SSF（Silvaco Standard Format）解析规则、字段码编号与幅值-分量一致性
+校验思路，参考了开源项目 **TonyPlotPy**：
+
+- 项目：https://github.com/eastsheng/TonyPlotPy
+- 版本：v0.4.2
+- 许可证：MIT（Copyright (c) 2026 TonyPlotPy contributors）
+
+参考的具体文件为 `src/plotting/log_reader.py`、`src/plotting/atlas_engine.py`
+与 `src/plotting/field_catalog.py`。
+
+本仓库**不包含** TonyPlotPy 的源代码；解析逻辑按本项目的接口与错误处理约定
+重新实现（见 `src/silvaco_mcp/ssf.py`、`log.py`、`structure.py`、`fields.py`）。
+TonyPlotPy 的渲染层未被移植——它面向桌面 GUI，本项目需要无全局状态、
+可并发的纯函数渲染。
+
+TonyPlotPy 的 MIT 许可证全文：
+
+```
+MIT License
+
+Copyright (c) 2026 TonyPlotPy contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Silvaco、Atlas、Athena、TonyPlot、DeckBuild 是 Silvaco Inc. 的商标。
+本项目与 Silvaco Inc. 无关联，不包含其软件或授权文件。

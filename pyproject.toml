@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "silvaco-mcp"
+version = "0.1.0"
+description = "Silvaco TCAD / Atlas 输出的解析、渲染与工具层"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+silvaco-inspect = "silvaco_mcp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "corpus: 需要本机 Silvaco 示例库（SILVACO_EXAMPLES）的语料回归",
+    "silvaco: 需要可用的 Silvaco 安装与授权",
+]
