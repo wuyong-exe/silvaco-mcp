@@ -15,14 +15,15 @@ from .style import colormap, new_figure, style, to_png
 #: Atlas 材料号中电极材料的约定值（实测 r 记录：r 2 91 / r 3 91）
 ELECTRODE_MATERIAL = 91
 
-#: SSF 区域材料标识 → 名称/配色。编号取自 TonyPlotPy 的
+#: SSF 区域材料标识 → 名称/配色。编号沿用 TonyPlotPy 的
 #: material_renderer（MIT，见 NOTICE）；Atlas 侧 3=Silicon、91=Electrode
-#: 已在本机 .str 上验证。
+#: 已在本机 .str 上验证。1/2/3 的配色对齐官方 TonyPlot 的工艺剖面配色，
+#: 便于与 TonyPlot 截图直接对照。
 MATERIAL_TABLE: dict[int, tuple[str, str]] = {
     0: ("Gas", "#e2e8f0"),
-    1: ("SiO2", "#00b2ff"),
-    2: ("Nitride", "#c4b5fd"),
-    3: ("Silicon", "#a7d7b8"),
+    1: ("SiO2", "#1e96d2"),
+    2: ("Nitride", "#35e0dc"),
+    3: ("Silicon", "#e8a33d"),
     4: ("Polysilicon", "#ffff00"),
     5: ("Oxynitride", "#b6c9ef"),
     6: ("Aluminum", "#e5b7b7"),
@@ -89,6 +90,8 @@ def render_field(
         axes.set_xlabel("X (um)")
         axes.set_ylabel("Y (um)")
         axes.set_title(spec.label)
+        # 与 TonyPlot 一致：y 按深度向下绘制（见 render_materials 中的说明）
+        axes.invert_yaxis()
         bar = figure.colorbar(contour, ax=axes, fraction=0.046, pad=0.03)
         if spec.unit:
             bar.set_label(spec.unit)
@@ -204,6 +207,9 @@ def render_materials(
         axes.set_xlabel("X (um)")
         axes.set_ylabel("Y (um)")
         axes.set_title("Materials")
+        # TonyPlot 约定：.str 的 y 是"深度"，向下增长（表面在上方）。
+        # matplotlib 默认 y 向上，必须反转，否则结构上下颠倒。
+        axes.invert_yaxis()
         if legend_items:
             axes.legend(handles=legend_items, frameon=False, loc="best")
         figure.tight_layout(pad=0.5)
