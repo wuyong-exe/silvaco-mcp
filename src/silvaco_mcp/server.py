@@ -1,0 +1,178 @@
+"""MCP 服务入口。
+
+工具只做参数校验与序列化，真正的逻辑在 ``silvaco_mcp.exec`` 下——
+这样不启动 MCP 也能测，也能被 CLI 复用。
+
+信任边界：``run_deck`` 执行的是调用方提供的 deck，等价于以当前用户权限
+运行任意仿真脚本。本服务只应在可信的本地环境使用。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from mcp.server.fastmcp import FastMCP
+
+from .config import load_settings
+from .exec.api import (
+    cancel_job as _cancel_job,
+    get_job_status as _get_job_status,
+    read_results as _read_results,
+    run_deck as _run_deck,
+)
+from .exec.check import check_deck as _check_deck
+from .exec.detect import detect_silvaco as _detect_silvaco
+
+mcp = FastMCP(
+    "silvaco-mcp",
+    instructions=(
+        "Silvaco TCAD 工具层。detect_silvaco / check_deck 只读；"
+        "run_deck 会以当前用户权限执行你提供的 deck，请确保内容可信。"
+    ),
+)
+
+
+@mcp.tool()
+def detect_silvaco(probe_banner: bool = True) -> dict:
+    """探测本机 Silvaco 安装。
+
+    返回安装根、启动器、各求解器版本、授权类型、可用算力与探测问题。
+
+    ``probe_banner=True`` 会执行 ``silvaco.exe <app> -h`` 读取产品授权状态；
+    设为 False 时只做文件系统扫描，不启动任何进程。
+    """
+    return _detect_silvaco(probe_banner=probe_banner).as_dict()
+
+
+@mcp.tool()
+def check_deck(path: str) -> dict:
+    """静态检查一个 deck（不执行）。
+
+    返回错误 / 警告 / 提示三级问题列表与识别到的求解器。
+    ``ok=false`` 表示几乎必然跑不起来。
+    """
+    report = _check_deck(Path(path).expanduser())
+    return report.as_dict()
+
+
+@mcp.tool()
+def run_deck(
+    deck_path: str | None = None,
+    deck_text: str | None = None,
+    case: str | None = None,
+    mode: str = "full",
+    timeout_s: float | None = None,
+    strict: bool = False,
+    force: bool = False,
+    wait: bool = False,
+    wait_timeout_s: float = 600.0,
+) -> dict:
+    """提交一个 deck 到案例工作区并异步执行，返回 job_id。
+
+    参数二选一：``deck_path``（已有文件）或 ``deck_text``（deck 内容）。
+    ``mode`` 只是标签（probe/full），不会改写 deck——粗网格探针版本请自行提供。
+    ``strict=True`` 时静态检查有 error 就拒绝运行。
+    ``force=True`` 允许运行多求解器 deck（默认拒绝：启动器无法在工具间切换）。
+    ``wait=True`` 会阻塞到作业结束（最长 ``wait_timeout_s``），适合手工调试。
+
+    注意：这会在本机以当前用户权限运行 Silvaco 求解器。
+    """
+    return _run_deck(
+        deck_path=deck_path,
+        deck_text=deck_text,
+        case=case,
+        mode=mode,
+        timeout_s=timeout_s,
+        strict=strict,
+        force=force,
+        wait=wait,
+        wait_timeout_s=wait_timeout_s,
+    )
+
+
+@mcp.tool()
+def get_job_status(
+    job_id: str | None = None,
+    case: str | None = None,
+    tail_lines: int = 40,
+) -> dict:
+    """查询作业状态。
+
+    不传 ``job_id`` 时返回最近的作业列表。作业状态为
+    queued / running / done / failed / cancelled / timeout；
+    失败时 ``diagnosis`` 会指出 stdout 里的 ERROR 行。
+    """
+    return _get_job_status(job_id=job_id, case=case, tail_lines=tail_lines)
+
+
+@mcp.tool()
+def cancel_job(job_id: str, case: str | None = None) -> dict:
+    """终止一个仍在运行的作业（连同 Silvaco 派生的子进程）。
+
+    超时的作业默认不会被杀死；只有本工具会真正终止进程。
+    """
+    return _cancel_job(job_id=job_id, case=case)
+
+
+@mcp.tool()
+def read_results(
+    job_id: str | None = None,
+    case: str | None = None,
+    x_code: int | None = None,
+    y_codes: list[int] | None = None,
+    field_code: int | None = None,
+    render: bool = True,
+) -> dict:
+    """读取一个案例的结果。
+
+    返回顺序体现优先级：extract 标量 → 曲线 → 云图。
+    ``render=True`` 会把曲线与云图渲染成 PNG 写到 ``<case>/results/``，
+    并在 ``pngs`` 中返回路径。
+
+    用码来指定要画什么：``x_code``/``y_codes`` 对应 .log 的列码，
+    ``field_code`` 对应 .str 的字段码（未知码会原样保留为 code:<n>）。
+    """
+    return _read_results(
+        job_id=job_id,
+        case=case,
+        x_code=x_code,
+        y_codes=y_codes,
+        field_code=field_code,
+        render=render,
+    )
+
+
+@mcp.resource("silvaco://install")
+def install_resource() -> str:
+    """本机安装信息（探测结果），供客户端读取而不必调用工具。"""
+    return json.dumps(
+        _detect_silvaco(probe_banner=False).as_dict(),
+        ensure_ascii=False,
+        indent=2,
+    )
+
+
+@mcp.resource("silvaco://config")
+def config_resource() -> str:
+    """当前运行配置（工作区、并发、超时）。"""
+    settings = load_settings()
+    return json.dumps(
+        {
+            "install_root": str(settings.install_root) if settings.install_root else None,
+            "workspace_root": str(settings.workspace_root),
+            "max_concurrency": settings.max_concurrency,
+            "job_timeout_s": settings.job_timeout_s,
+            "max_retries": settings.max_retries,
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

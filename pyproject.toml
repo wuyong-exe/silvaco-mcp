@@ -18,6 +18,7 @@ dev = ["pytest>=8"]
 
 [project.scripts]
 silvaco-inspect = "silvaco_mcp.cli:main"
+silvaco-mcp = "silvaco_mcp.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

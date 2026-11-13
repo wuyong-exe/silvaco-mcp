@@ -192,7 +192,59 @@ SSF ASCII 文件是**按行记录**的文本，每行首 token 是记录类型�
 
 ---
 
-## 4. 已知风险
+## 4. 执行链的实测限制（第二步新增）
+
+以下四条都直接来自 2026-11-13 的实跑，直接影响 MCP 的行为设计。
+
+### 5.1 `extract` 是 DeckBuild 的命令，Atlas 会静默忽略
+
+用 `silvaco.exe atlas deck.in` 运行含 `extract` 的 deck：
+
+- stdout 只把 `extract ...` 原样回显（`19... extract name="ianode_at_1v" ...`）
+- **不打印结果、不写 `results.final`、不写 `outfile=` 指定的 `.dat`**
+- 退出码 0，`finished at` 正常输出——即"看起来成功但提取被跳过"
+
+若把 `extract` 段落放进 Athena 段运行，则报 `SYNTAX ERROR ... extract is not a legal command`。
+综合判断：`extract` 由 DeckBuild 解释执行，不属于 `atlas.exe` / `athena.exe`。
+
+**设计含义**：设计稿 §3.5"extract 优先"在本执行路径下无法实现。当前策略：
+保留 `results.final` / `.dat` 解析（外部 DeckBuild 产出仍可读），
+`read_results` 另给出纯统计的 `metrics`，并明确标注不是 extract 替代品。
+
+### 5.2 多求解器 deck 无法用启动器运行
+
+`go athena` 之后又 `go atlas` 的 deck（语料中 751 个含多条 `go`），
+用 `silvaco.exe athena` 运行时，Atlas 段落的 `models` / `contact` / `solve` / `log`
+全部被报为 `is not a legal command`，作业失败。
+
+**设计含义**：`run_deck` 检测到多个不同求解器时默认拒绝，提示拆分；
+`check_deck` 报 `multi-simulator` 错误。
+
+### 5.3 启动器退出码不可信
+
+`silvaco.exe atlas bad.in`（含非法语句）返回 **退出码 0**，stdout 里有
+`** ERROR #  1, in line #  2 **` 与 `ATLAS version 5.30.0.R aborted at ...`。
+成功时 stdout 结尾是 `ATLAS version 5.30.0.R finished at ...`。
+
+**设计含义**：成功判定只看 stdout 的 `finished at` / `aborted at` / `ERROR #`，
+不看退出码。
+
+### 5.4 `-exit-code` 与 `-WV` 在本机不可用
+
+```
+C:\sedatools\exe\silvaco.exe -exit-code atlas -h
+Can not find a version of silvaco for Windows (x86_64-windows).
+```
+
+同样错误也出现在 `-WV atlas`。本机只安装了 `x86-nt`（32 位）版本目录，
+这些 launcher 选项会去找 `x86_64-windows`，因此无法使用。
+
+**设计含义**：不要依赖 `-exit-code` 拿真实退出码，也不要依赖 `-WV/-WVs` 枚举版本；
+版本枚举改为扫描 `lib/<app>/*` 目录（`detect.py` 已如此实现）。
+
+---
+
+## 5. 已知风险
 
 | 风险 | 现状 | 应对 |
 |---|---|---|
@@ -204,7 +256,7 @@ SSF ASCII 文件是**按行记录**的文本，每行首 token 是记录类型�
 
 ---
 
-## 5. 未解决
+## 6. 未解决
 
 - `j`/`k` 各字段的确切语义（当前不使用）
 - `e`/`b`/`x` 记录的语义（当前不使用）

@@ -15,6 +15,13 @@ import numpy as np
 
 from . import __version__
 from .errors import NotCurveFile, NotStructureFile, SilvacoError
+from .exec.api import (
+    get_job_status as job_status,
+    read_results as collect_case_results,
+    run_deck as submit_deck,
+)
+from .exec.check import check_deck
+from .exec.detect import detect_silvaco
 from .fields import describe_structure_code
 from .log import read_curves
 from .models import CurveSet, Structure
@@ -43,14 +50,56 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("--png", type=Path, default=None, help="输出 PNG 路径")
     inspect.add_argument("--points", type=int, default=4000, help="曲线抽稀上限")
     inspect.add_argument("--json", action="store_true", help="以 JSON 输出摘要")
+
+    detect = subparsers.add_parser("detect", help="探测本机 Silvaco 安装")
+    detect.add_argument("--no-probe", action="store_true",
+                        help="只做文件扫描，不执行 -h 探测")
+    detect.add_argument("--json", action="store_true")
+
+    check = subparsers.add_parser("check", help="静态检查 deck（不执行）")
+    check.add_argument("paths", nargs="+", type=Path)
+    check.add_argument("--json", action="store_true")
+
+    run = subparsers.add_parser("run", help="提交 deck 并运行")
+    run.add_argument("path", type=Path)
+    run.add_argument("--case", default=None)
+    run.add_argument("--mode", choices=("probe", "full"), default="full")
+    run.add_argument("--timeout", type=float, default=None)
+    run.add_argument("--strict", action="store_true")
+    run.add_argument("--force", action="store_true",
+                     help="允许运行多求解器 deck（默认拒绝）")
+    run.add_argument("--wait", action="store_true")
+    run.add_argument("--json", action="store_true")
+
+    status = subparsers.add_parser("status", help="查看作业状态")
+    status.add_argument("job_id", nargs="?", default=None)
+    status.add_argument("--case", default=None)
+    status.add_argument("--tail", type=int, default=30)
+    status.add_argument("--json", action="store_true")
+
+    results = subparsers.add_parser("results", help="读取结果")
+    results.add_argument("--job", default=None)
+    results.add_argument("--case", default=None)
+    results.add_argument("--x", type=int, default=None)
+    results.add_argument("--y", type=int, action="append", default=None)
+    results.add_argument("--field", type=int, default=None)
+    results.add_argument("--no-render", action="store_true")
+    results.add_argument("--json", action="store_true")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.command == "inspect":
-        return _inspect(args)
-    return 2
+    handlers = {
+        "inspect": _inspect,
+        "detect": _detect,
+        "check": _check,
+        "run": _run,
+        "status": _status,
+        "results": _results,
+    }
+    handler = handlers.get(args.command)
+    return handler(args) if handler else 2
 
 
 def _inspect(args: argparse.Namespace) -> int:
@@ -238,6 +287,171 @@ def _fmt(value: float | None) -> str:
     if value is None:
         return "-"
     return f"{value:.4g}"
+
+
+def _detect(args: argparse.Namespace) -> int:
+    info = detect_silvaco(probe_banner=not args.no_probe)
+    if args.json:
+        print(json.dumps(info.as_dict(), ensure_ascii=False, indent=2))
+        return 0 if info.available else 1
+
+    print(f"安装根   {info.root}")
+    print(f"启动器   {info.launcher}")
+    license_info = info.license
+    print(f"授权     {license_info.model}"
+          + (f"  ({license_info.note})" if license_info.note else ""))
+    resources = info.resources
+    print(f"算力     CPU {resources.cpu_count}  内存 {resources.memory_gb} GB"
+          f"  建议并发 {resources.suggested_concurrency}")
+    if info.examples:
+        print(f"示例库   {info.examples}")
+    for name, simulator in info.simulators.items():
+        versions = ", ".join(simulator.versions) or "-"
+        banner = simulator.banner
+        if banner and banner.ok:
+            print(f"{name:<8} 版本 {banner.version}  已装 {versions}  "
+                  f"已授权 {len(banner.licensed_products)} 项  "
+                  f"未授权 {len(banner.unlicensed_products)} 项")
+        else:
+            print(f"{name:<8} 已装 {versions}  (未探测 banner)")
+    for issue in info.issues:
+        print(f"  ! {issue}")
+    return 0 if info.available else 1
+
+
+def _check(args: argparse.Namespace) -> int:
+    reports = []
+    for path in args.paths:
+        if not path.is_file():
+            print(f"文件不存在: {path}", file=sys.stderr)
+            reports.append({"path": str(path), "ok": False,
+                            "errors": [{"message": "文件不存在"}]})
+            continue
+        reports.append(check_deck(path).as_dict())
+
+    if args.json:
+        payload = reports[0] if len(reports) == 1 else reports
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        for report in reports:
+            _print_check(report)
+    return 0 if all(r.get("ok") for r in reports) else 1
+
+
+def _print_check(report: dict) -> None:
+    status = "OK" if report.get("ok") else "ERROR"
+    print(f"{report['path']}  [{status}]  "
+          f"simulator={report.get('simulator')}  "
+          f"statements={report.get('statements')}")
+    for level, key in (("E", "errors"), ("W", "warnings"), ("I", "infos")):
+        for issue in report.get(key) or []:
+            line = f":{issue['line']}" if issue.get("line") else ""
+            print(f"  {level} {issue['code']}{line}  {issue['message']}")
+
+
+def _run(args: argparse.Namespace) -> int:
+    payload = submit_deck(
+        deck_path=str(args.path),
+        case=args.case,
+        mode=args.mode,
+        timeout_s=args.timeout,
+        strict=args.strict,
+        force=args.force,
+        wait=args.wait,
+    )
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+
+    if not payload.get("ok"):
+        print(f"提交失败: {payload.get('error')}", file=sys.stderr)
+        for issue in (payload.get("check") or {}).get("errors", []):
+            print(f"  E {issue['code']}: {issue['message']}", file=sys.stderr)
+        return 1
+
+    job = payload["job"]
+    print(f"作业     {job['job_id']}  状态 {job['state']}")
+    print(f"案例     {payload['case']}  求解器 {payload['simulator']}")
+    print(f"deck     {job['deck']}")
+    print(f"输出     {job['stdout_path']}")
+    check = payload.get("check") or {}
+    print(f"静态检查 {'OK' if check.get('ok') else '有错误'}")
+    if args.wait and payload.get("wait"):
+        final = payload["wait"]
+        print(f"结果     {final['state']}"
+              + (f"  诊断 {final['diagnosis']}" if final.get("diagnosis") else ""))
+    return 0
+
+
+def _status(args: argparse.Namespace) -> int:
+    payload = job_status(job_id=args.job_id, case=args.case, tail_lines=args.tail)
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+
+    if not payload.get("ok"):
+        print(payload.get("error", "查询失败"), file=sys.stderr)
+        return 1
+    if "jobs" in payload:
+        for job in payload["jobs"]:
+            print(f"{job['job_id']}  {job['state']:<9} {job['case']:<20} "
+                  f"{job['simulator']}  {job.get('duration_s')}s")
+        return 0
+
+    print(f"作业     {payload['job_id']}  状态 {payload['state']}")
+    print(f"案例     {payload['case']}  求解器 {payload['simulator']}")
+    if payload.get("pid"):
+        print(f"进程     {payload['pid']}")
+    if payload.get("duration_s") is not None:
+        print(f"耗时     {payload['duration_s']}s")
+    if payload.get("returncode") is not None:
+        print(f"退出码   {payload['returncode']}")
+    for line in payload.get("diagnosis") or []:
+        print(f"  ! {line}")
+    artifacts = payload.get("artifacts") or []
+    if artifacts:
+        print("产物     " + ", ".join(a["path"] for a in artifacts))
+    tail = payload.get("stdout_tail") or []
+    if tail:
+        print("--- stdout 尾部 ---")
+        for line in tail:
+            print(line)
+    return 0
+
+
+def _results(args: argparse.Namespace) -> int:
+    payload = collect_case_results(
+        job_id=args.job,
+        case=args.case,
+        x_code=args.x,
+        y_codes=args.y,
+        field_code=args.field,
+        render=not args.no_render,
+    )
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+    if not payload.get("ok"):
+        print(payload.get("error", "读取失败"), file=sys.stderr)
+        return 1
+
+    print(f"案例     {payload['case']}  作业状态 {payload.get('job_state')}")
+    extract = payload.get("extract") or {}
+    scalars = extract.get("scalars") or []
+    if scalars:
+        print("extract  标量:")
+        for item in scalars:
+            print(f"  {item['name']} = {item['value']:.6g}   ({item['source']})")
+    curves = extract.get("curves") or []
+    if curves:
+        print("extract  曲线:")
+        for item in curves:
+            print(f"  {item['name']}  {item['points']} 点   ({item['source']})")
+    for png in payload.get("pngs") or []:
+        print(f"图像     {png['path']}  ({png['bytes']} bytes)")
+    for note in (payload.get("notes") or []) + (extract.get("notes") or []):
+        print(f"  ! {note}")
+    return 0
 
 
 if __name__ == "__main__":
