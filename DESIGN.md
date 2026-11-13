@@ -11,6 +11,8 @@
 > **v0.3 变更**：新增 §3.10"license 假设的现实修正"——实际部署大量使用单机/个人版，不存在浮动席位争抢，license 硬控不应是普适默认，资源约束改为可配置；同时明确"agent 试不起错"源于时间/算力成本而非 license，与授权方式无关。相应调整 §5/§6/§9/§11。
 >
 > **v0.4 变更**：新增 §4"本机环境实测背景"——2026-11-09 对开发机 `C:\sedatools` 做了真实验证，确认授权完全可用（此前误判为 `not licensed`）、批处理执行链已跑通、`.log`/`.str` 真实样本已产出。据此**修正 §6/§7 的执行调用方式**（`silvaco.exe atlas`，而非 `deckbuild -batch -ascii`）、**下调解析层格式风险**、**上调实施路线中 `run_deck` 为可立即验证**。本机实测记录见 §4，凡与旧描述冲突处以本章为准。
+>
+> **v0.5 变更（实测修正）**：第二步实施完成后回填实测结论，只改**与实测不符的事实性描述**，设计取舍另议。要点：`extract` 是 DeckBuild 命令，直接调 `silvaco.exe` 时被静默忽略；`loop`/`l.assign` 语法有误且 DeckBuild 无法批处理运行；启动器退出码恒为 0，不能作为成功判据；多求解器 deck 无法用启动器运行；本机瓶颈是 15.6 GB 内存而非 32 核。详见新增 §4.6，受影响章节已就地标注。
 
 ---
 
@@ -103,8 +105,16 @@ v0.1 认为"TCAD 不需要视觉、给结构化数据即可"是错的。TCAD 工
 
 ### 3.5 提取逻辑优先写进 deck（`extract`），而非跑完 Python 重算
 
+> **v0.5 实测修正**：`extract` 由 **DeckBuild** 解释执行，不属于 `atlas.exe` / `athena.exe`。
+> 用 `silvaco.exe atlas <deck>` 运行时，`extract` 语句只会被原样回显，**不产生任何结果**：
+> 不写 `results.final`、不写 `outfile=` 的 `.dat`，而退出码仍为 0、stdout 仍打印 `finished`。
+> 放进 Athena 段则报 `extract is not a legal command`。
+> **因此在本机采用的启动器路径下，`extract` 不可用**（证据见 §4.6.1）。
+> 下面关于"官方提取优于自算"的判断仍然成立，但它只在能够运行 DeckBuild 时才能兑现。
+
 Silvaco 的 `extract` 语句是官方维护、经过验证的，能在 deck 内部直接算出阈值电压、击穿电压。v0.1 把"Python 解析曲线算 Vth"当主路径是本末倒置。
-→ **让 agent 尽量用 `extract` 拿标量，Python 曲线解析只用于 extract 覆盖不了的情况**。自己重算等于重新发明一个可能算错的轮子。
+→ **能运行 DeckBuild 时，让 agent 尽量用 `extract` 拿标量**；Python 曲线解析只用于 extract 覆盖不了的情况。自己重算等于重新发明一个可能算错的轮子。
+→ **在启动器路径下**（当前实现）：只能由 Python 从 `.log`/`.str` 计算。此时必须把结果标注为"自算"而非"官方 extract"，并保留原始曲线供复核；哪些物理量值得自算、如何验证，属于 skill 层的设计问题，不在本文档的既定结论之内。
 
 ### 3.6 收敛排错：受控退化实验，不是决策树
 
@@ -116,11 +126,17 @@ v0.1 写"沉淀决策树"太天真——同一个 convergence failure 背后可�
 v0.1 的物理量级校验只能抓离谱错误。半导体器件物理有独门优势：**大量理想情形有教科书解析解**——突变 PN 结内建电势、理想二极管 IV、长基区扩散电容、MOS C-V。
 → 内置"**解析对照库**"，让 agent 把仿真曲线和解析解叠加比较、量化偏差。这比任何泛泛 sanity check 都硬，且可完全自动化。这是器件物理场景特有的验证资产。
 
-### 3.8 参数扫描是一等公民：用 DeckBuild 原生 loop
+### 3.8 参数扫描是一等公民（v0.5：机制改为 agent 侧循环）
 
 TCAD 天然是扫描型负载（几十个偏压/掺杂组合）。若让 agent 循环调 50 次单点 `run_deck`，就是 50 次进程启动 + 50 次资源抢占（浮动 license 下抢席位，单机下抢算力）。
-→ DeckBuild 自带 `loop`/`l.assign` 语法能在**一次提交**里完成扫描，MCP 应引导 agent 用原生 loop，而非 agent 侧循环。
-→ **注意（v0.4）**：`loop`/`l.assign` 由 DeckBuild 解释执行，而本机实测 `silvaco.exe atlas` 直接驱动求解器、`dbascii` 无法独立运行（§4.4）。因此原生 loop 的可用性**需单独验证**（`silvaco.exe deckbuild` 的批处理可行性尚未解决）。MVP 阶段 agent 侧循环 + 资源预算是可靠兜底，原生 loop 作为后续优化项。
+→ 原设想是 DeckBuild 自带循环语法在**一次提交**里完成扫描，MCP 引导 agent 用原生 loop。
+
+> **v0.5 实测修正**（两点）：
+> 1. **语法写错了**：语料中 `l.assign` 出现 **0 次**；实际写法是 `loop steps=N` + `assign name=...` + `l.end`（63 个 deck 使用）。
+> 2. **能力不可用**：`silvaco.exe deckbuild -h` 实测**直接挂起**（Qt GUI 程序），未找到批处理入口；`dbascii.exe` 也仍无法独立运行（§4.4）。因此**原生 loop 在本机不可用**。
+>
+> 结论：**参数扫描走 agent 侧循环 + 资源预算**（这也是 v0.4 已写下的兜底方案，现扶正为唯一路径）。若将来要让原生 loop 可用，前提是先解决 DeckBuild 批处理，属独立研究任务，不是"后续优化项"。
+> 相应地，"50 次进程启动"的成本需要用并发闸门与超时预算来控制，而不是靠减少提交次数。
 
 ### 3.9 根本定位：执行层简单，护城河在物理方法论
 
@@ -170,6 +186,10 @@ v0.1/v0.2 把"浮动 license 按席位计费、同事争抢"当成普适前提�
 
 **设计含义**：MCP 不得直接拼接 `atlas.exe` 路径调用，必须通过 `silvaco.exe` 启动器，或完整复刻其环境变量注入（不推荐，脆弱）。这条规则属于执行层的硬性约束。
 
+**补充（v0.5）**：产品状态词的大小写**因工具而异**——Atlas 输出 `enabled` / `not licensed`，
+Athena 输出 `Enabled` / `Not Licensed` / `License Unavailable` / `Not Requested`。
+授权判定必须大小写不敏感，否则会把 Athena 的授权误判为不可用。
+
 ### 4.3 执行链验证（实测通过）
 
 在临时目录对官方示例 `examples\deckbuild\4.2.5.R\diode\diodeex01` 实测：
@@ -185,6 +205,12 @@ C:\sedatools\exe\silvaco.exe atlas diodeex01.in
 - stdout 23 KB 完整捕获，无 `error/aborted/fatal` 关键字
 - 产出 `diodeex01.log`（3310 B）+ `diodeex01_0.str`（268 KB）
 
+> **v0.5 修正**：上面"退出码 0"只是**这一次成功运行**的现象，**不能当成功判据**。
+> 后续实测：含非法语句的 deck 同样返回退出码 0，stdout 里却是
+> `** ERROR #  1, in line #  2 **` + `ATLAS version 5.30.0.R aborted at ...`。
+> 因此成功判定必须看 stdout 的 `finished at` / `aborted at` / `ERROR #`；
+> 且让启动器返回真实退出码的 `-exit-code` 选项在本机不可用（§4.6.3）。
+
 **`.log` 格式**：Atlas SSF 2.0，记录形如 `p 6 2 601 20 3 602 21` + `d <float>...`，与 TonyPlotPy 的 `log_reader.py` 解析逻辑一致（已读源码比对）。
 
 **`.str` 格式**：真实 Atlas 5.30.0.R 输出（`j` 网格 / `k` 区域 / `c` 坐标记录），版本号与 TonyPlotPy 的 5.30 字段编号假设**吻合**。此前 §9.2 列为高风险的"格式版本漂移"，在本机已验证的 5.30.0.R 上风险下调；其他版本仍需实测。
@@ -193,7 +219,12 @@ C:\sedatools\exe\silvaco.exe atlas diodeex01.in
 
 `lib\deckbuild\5.0.10.R\x86_64-windows\dbascii.exe` 虽存在且能打印用法（`-run deck -out file -err file -cwd dir -nice n -in`），但**在本机无法独立完成仿真**：日志停在 `deckbuild version UNKNOWN`，报 `SimThread - there was a problem creating a process`，无法正确派生 Atlas 子进程（根因仍是其依赖的启动器环境）。
 
-**结论**：执行层采用 `silvaco.exe atlas <deck>` 直接驱动求解器，不依赖 `dbascii`。DeckBuild 的 `loop`/`l.assign` 参数扫描等编排能力，后续若需要，需单独验证其在 `silvaco.exe deckbuild` 下的批处理可行性（GUI 版启动会挂起，未解决）。
+**结论**：执行层采用 `silvaco.exe atlas <deck>` 直接驱动求解器，不依赖 `dbascii`。
+
+> **v0.5 修正**：DeckBuild 的编排能力（`loop`/`assign`）**不是"需单独验证"，而是实测不可用**：
+> `silvaco.exe deckbuild -h` 启动即挂起（Qt GUI 程序，25 秒超时未返回），
+> 未发现批处理入口。`dbascii.exe` 的结论不变（仍无法独立运行）。
+> 另外原句中的 `l.assign` 在语料中出现 0 次，实际语法为 `loop`/`assign`/`l.end`（§3.8）。
 
 ### 4.5 对设计的影响
 
@@ -201,6 +232,60 @@ C:\sedatools\exe\silvaco.exe atlas diodeex01.in
 - **授权类型**：本机为**本地单机授权 + SFLM 常驻服务**，无浮动席位争抢，适用 §3.10 的单机策略；重试上限仍保留。
 - **验证数据**：`.log` 有 3188 个真实样本，`.str` 可由本机按需生成，`check_deck` 有 1429 个真实 deck 作合法样本。**解析层与静态检查层均可用真实数据验证，不再依赖合成样本。**
 - **开发机 OS**：Windows（Git Bash 环境）。路径处理需注意 Windows 风格（`C:\...`）与 Bash 风格（`/c/...`）的转换；MCP 实现统一用 Windows 原生路径。
+
+### 4.6 第二步实施中的补充实测（2026-11-13）
+
+> 本节记录执行闭环实现期间新发现的四条硬约束，均已回填到相关章节。
+
+#### 4.6.1 `extract` 是 DeckBuild 命令，Atlas 会静默忽略
+
+用 `silvaco.exe atlas` 运行含 `extract` 的 deck（自建样本，`solve` 后依次
+`extract name="..." max(i."anode")` 与 `extract ... outfile="iv.dat"`）：
+
+- stdout 仅把语句原样回显（`19... extract name="ianode_at_1v" ...`）
+- **不打印结果、不写 `results.final`、不写 `iv.dat`**
+- 退出码 0、`ATLAS version 5.30.0.R finished at ...` 正常输出
+
+把同一段 `extract` 放进 Athena 段运行，则报 `SYNTAX ERROR ... extract is not a legal command`。
+结论：`extract` 由 DeckBuild 解释执行，不属于求解器可执行文件。
+
+#### 4.6.2 多求解器 deck 无法用启动器运行
+
+`go athena` 之后又 `go atlas` 的 deck，用 `silvaco.exe athena` 运行时报：
+
+```
+SYNTAX ERROR in file mos1ex01.in
+    models is not a legal command
+    contact is not a legal command
+    solve is not a legal command
+    log is not a legal command
+```
+
+即 Athena 只跑自己的段落，遇到 Atlas 命令即失败。语料 1811 个 deck 中
+**751 个含多条 `go`**，跨求解器的只能拆分或走 DeckBuild。
+
+#### 4.6.3 `-exit-code`、`-WV` 在本机不可用
+
+```
+C:\sedatools\exe\silvaco.exe -exit-code atlas -h
+Can not find a version of silvaco for Windows (x86_64-windows).
+```
+
+`-WV atlas` 同样报错。本机只安装 `x86-nt`（32 位）版本目录，而这些 launcher
+选项会去找 `x86_64-windows`。因此：不要依赖 `-exit-code` 拿真实退出码，
+版本枚举改为扫描 `lib/<app>/*`（实现已如此）。
+
+#### 4.6.4 资源瓶颈是内存，不是核数
+
+实测：**32 逻辑核 / 15.63 GB 物理内存**（i9-13980HX 笔记本，16 GB）。
+并发默认值应由内存推导（当前实现：<12 GB → 1，<24 GB → 2，否则 4），
+核数只作为上限。
+
+#### 4.6.5 对执行层设计的影响（结论）
+
+启动器路径能做的事比 v0.4 假设的少：**没有 extract、没有原生 loop、没有跨求解器、
+没有可信退出码**。执行层应围绕"**单求解器 + 单次运行 + 自己校验**"组织。
+若要恢复前两项，唯一方向是让 DeckBuild 以批处理方式跑通——属尚未立项的研究任务。
 
 ---
 
@@ -225,7 +310,7 @@ C:\sedatools\exe\silvaco.exe atlas diodeex01.in
 **关键决策：Skill 与 MCP 分开做，不揉在一起。**
 - MCP 只提供原子工具，不含"应该怎么仿真"的知识 → 可独立测试，可被 Claude Code / Codex / Reasonix 复用。
 - Skill 负责 workflow 与经验沉淀 → 随失败案例积累持续迭代，改动不触碰执行层。
-- 贯穿三层的第一性原理是**先验正确**（§3.2）：探针先于全量、extract 优先于重算、解析解对照优先于量级校验。
+- 贯穿三层的第一性原理是**先验正确**（§3.2）：探针先于全量、官方提取优先（可用时，§4.6.1）、解析解对照优先于量级校验。
 
 ---
 
@@ -239,7 +324,7 @@ C:\sedatools\exe\silvaco.exe atlas diodeex01.in
 | 2 | `check_deck` | `.in` 静态检查：语法、命令顺序、参数合法性、extract 语句完整性 | 只读，**不执行** | 烧算力前先证明 deck 合法；**用本机 1429 个官方 deck 作合法样本回归测试**（§4.5）。只抓语法，抓不住物理错误 → 见 §3.3 探针仿真 |
 | 3 | `run_deck` | 在**案例工作区**内以 `silvaco.exe <simulator> <deck>` 起独立子进程 | 起进程，占算力 | 返回 `job_id`；**异步**；支持 `mode=probe`（§3.3）与 `mode=full`。**不得直接调 `atlas.exe` 或 `dbascii.exe`**（§4.2/§4.4） |
 | 4 | `get_job_status` | 查询 queued / running / done / failed，附 stdout 末尾 N 行 | 只读 | 单机授权下无 license 排队状态（§3.10）；失败时定位 `ERROR #` / `aborted` / `fatal` |
-| 5 | `read_results` | 解析 `.log` 曲线 + `.str` 结构；**优先返回 deck 内 `extract` 的标量**；曲线/云图**渲染成 PNG** + 降采样 JSON | 只读 | extract 优先于 Python 重算（§3.5）；图像回读让 agent 看形态（§3.4）；先探版本字段再读 |
+| 5 | `read_results` | 解析 `.log` 曲线 + `.str` 结构；返回 extract 结果（仅当存在 `results.final`/`.dat`）**并附自算统计量（标注来源）**；曲线/云图**渲染成 PNG** + 降采样 JSON | 只读 | extract 仅在 DeckBuild 运行时可用（§4.6.1）；自算结果必须标注且可复核；图像回读让 agent 看形态（§3.4）；先探版本字段再读 |
 
 **设计约束**
 - 工具输出有硬上限（参考 Silvaco_MCP：search ≤30 hits、read ≤20000 chars），曲线默认降采样，PNG 控制分辨率，防爆上下文。
@@ -270,6 +355,8 @@ C:\sedatools\exe\silvaco.exe athena <deck.in>    # 工艺仿真（待验证）
 - 进程 `cwd` 设为案例工作区，deck 用文件名传入；Atlas 把 `.log`/`.str` 写在 cwd。
 - 捕获 stdout（含完整求解过程、电极电流表、耗时），作为运行记录与失败诊断来源。
 - deck 中 `go atlas` / `go athena` 决定求解器，MCP 需先解析 deck 头部以选择正确的应用名。
+  **（v0.5 补充）**只解析第一条 `go` 只适用于单求解器 deck；含多个不同求解器的 deck
+  无法用启动器运行（§4.6.2），实现上应检测并明确拒绝，而不是猜一个应用名去跑。
 
 ### 7.2 独立子进程 + 案例工作区（状态管理）
 
@@ -289,7 +376,7 @@ C:\sedatools\exe\silvaco.exe athena <deck.in>    # 工艺仿真（待验证）
 
 资源约束的**目的**是防止 agent 迭代失控，**具体形态取决于授权类型**（§3.10）：
 - **浮动 license 服务器**：席位稀缺且计费，需硬控——并发上限（默认 1）、单任务执行超时、重试次数上限，超限问人。
-- **单机/本地授权（本机）**：无席位争抢，约束退化为本机算力/时间管理——并行度按 CPU 核数设（本机 32 核）、单任务时长上限、重试上限。
+  - **单机/本地授权（本机）**：无席位争抢，约束退化为本机算力/时间管理——并行度**按内存推导**（实测 32 核但仅 15.6 GB，内存才是瓶颈，§4.6.4）、单任务时长上限、重试上限。
 - 两种模式下"重试上限、超限问人"都保留：防止 agent 陷入无效重试循环，与 license 无关。
 
 ### 7.5 安全边界
@@ -303,7 +390,9 @@ C:\sedatools\exe\silvaco.exe athena <deck.in>    # 工艺仿真（待验证）
 ## 8. 解析层设计要点
 
 - **移植 [eastsheng/TonyPlotPy](https://github.com/eastsheng/TonyPlotPy) 的 `src/plotting/atlas_engine.py`（.str）与 `log_reader.py`（.log SSF）**，MIT 许可，保留出处与许可声明。
-- **extract 优先**（§3.5）：标量结果优先读 deck 内 `extract` 语句的输出（官方维护、已验证），Python 曲线解析只用于 extract 覆盖不了的情况，避免重算引入错误。
+- **官方提取优先（可用时）**（§3.5）：标量结果优先读 `extract` 语句的输出（官方维护、已验证），Python 曲线解析只用于覆盖不了的情况，避免重算引入错误。
+  **（v0.5 修正）** `extract` 只在 DeckBuild 下执行，启动器路径下被静默忽略（§4.6.1）；
+  当前实现保留对 `results.final`/`.dat` 的解析，另提供标注来源的自算统计量。
 - **图像渲染**（§3.4）：除 JSON 外，用 matplotlib 把曲线/云图渲染成 PNG 供多模态 agent 看形态。
 - **格式风险已下调**（§4.3）：本机 `.str` 由 Atlas **5.30.0.R** 产出，与 TonyPlotPy 的 5.30 字段编号假设吻合；`.log` 为 SSF 2.0，已用真实样本比对解析逻辑一致。但**跨版本兼容性仍需逐个实测**，不能假设全局成立。
 - **ASCII 输出**：本机实测 Atlas 通过启动器运行即产出 ASCII `.str`，无需额外开关；若遇二进制输出，需在 deck 或启动参数中显式指定 ASCII。
@@ -315,6 +404,10 @@ C:\sedatools\exe\silvaco.exe athena <deck.in>    # 工艺仿真（待验证）
 ## 9. Skill 层设计要点
 
 > Skill 层是本项目的**真正难点与价值所在**（§3.9）。执行层只是地基。
+>
+> **v0.5 实测提示**：本章多处依赖 `extract` 与原生 `loop`（§9.1/§9.2），而这两者
+> 在当前执行路径下均不可用（§4.6.1、§3.8）。skill 的具体设计需要据此调整——
+> 这属于设计取舍，本文档暂不改写，仅标注约束。
 
 ### 9.1 拆分为独立 skill（借鉴 K-Dense 粒度）
 
@@ -368,6 +461,8 @@ C:\sedatools\exe\silvaco.exe athena <deck.in>    # 工艺仿真（待验证）
 | **跨版本格式兼容** | 本机仅验证了 Atlas 5.30.0.R；其他版本字段编号可能漂移 | 字段映射配置化 + 先探版本再读 + 逐版本实测（§4.3 已下调单点风险） |
 | **资源预算与授权差异** | 浮动 license 稀缺易争抢，单机/本地授权无争抢但仍有算力/时间成本 | 授权类型探测 + 按类型配置资源约束（§3.10/§7.4）；重试上限通用保留 |
 | **跨机器部署差异** | 安装路径、版本、授权配置因机而异；**绕过启动器会假"未授权"** | 启动时环境探测 + 实测验证记录（§4/§11）；文档明示启动器调用约束 |
+| **跨求解器链路** | 工艺→器件的标准链路（`go athena` → `go atlas`）无法用启动器一次跑完；语料 751 个 deck 含多条 `go`（§4.6.2） | 待设计：deck 拆分执行，或恢复 DeckBuild 批处理 |
+| **官方提取缺失** | `extract` 只在 DeckBuild 下有效，启动器路径下被静默忽略（§4.6.1） | 待设计：自算量的选取与校验方式；短期只提供统计量并标注来源 |
 
 ### 10.3 明确不做（MVP 阶段）
 
@@ -385,6 +480,10 @@ C:\sedatools\exe\silvaco.exe athena <deck.in>    # 工艺仿真（待验证）
 
 1. **第一步（解析层，真实数据验证）**：移植 TonyPlotPy 引擎 + matplotlib PNG 渲染 + 解析对照库框架。用本机 3188 个真实 `.log` 做回归，`.str` 按需生成。最有把握、最先出成果。
 2. **第二步（执行闭环）**：`check_deck` + `detect_silvaco` + `run_deck`（`silvaco.exe atlas`，案例工作区，探针/全量两模式）+ `get_job_status`。用官方示例（`diodeex01` 已实测）做端到端验证。**到这一步 agent 可"独立跑通仿真"。**
+
+> **v0.5 状态**：步骤 1、2 已实现并提交，另补 `cancel_job` 与 `read_results`。
+> 端到端验证：`diodeex01` 约 5 秒跑完，产出 `.log`/`.str` 与 PNG。
+> 但"独立跑通仿真"目前**仅限单求解器 deck**（§4.6.2）；工艺→器件链路未打通。
 3. **第三步（持续，长期价值）**：Skill 层沉淀受控退化实验序列、解析对照库、探针策略与物理校验，随真实失败案例迭代；按需接入 zd0818/Silvaco_MCP 做手册检索。
 
 **验证标准**：参照 sentaurus-mcp 的 `VALIDATION.md` 做法，每个 MCP 工具记录"在哪台机器、哪个 Silvaco 版本、哪个案例上验证过"。本机基线：Windows + Silvaco Atlas 5.30.0.R + `diodeex01`（§4.3 已验证）。
@@ -397,7 +496,7 @@ C:\sedatools\exe\silvaco.exe athena <deck.in>    # 工艺仿真（待验证）
 2. **执行层是地基，物理方法论是护城河**——MCP 子进程+读文件最简单，skill 层的实验设计与验证知识才是难点（§3.9）。
 3. **MCP 与 Skill 分离**——手可独立测试复用，脑可持续迭代。
 4. **探针先于全量**——粗网格少偏压点 smoke test 通过再上完整精度（§3.3）。
-5. **extract 优先于 Python 重算**——用官方验证过的提取，别重造轮子（§3.5）。
+5. **能拿到官方提取时优先于 Python 重算**——用官方验证过的 `extract`，别重造轮子；但该能力必须经 DeckBuild 才可用，启动器路径下只能自算，且必须标注来源（§3.5、§4.6.1）。
 6. **结果渲染成图**——让 agent 看曲线/云图形态，而非只看数字（§3.4）。
 7. **验证靠解析解对照**——教科书解析解叠图比对，比量级校验硬（§3.7）。
 8. **收敛排错是受控退化实验**——单变量迭代 + 实验日志，不是决策树（§3.6）。
