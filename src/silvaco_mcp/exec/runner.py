@@ -94,9 +94,13 @@ def classify(returncode: int | None, text: str) -> tuple[str, list[str]]:
 
 
 class JobRunner:
-    def __init__(self, registry: JobRegistry, max_concurrency: int) -> None:
+    def __init__(self, registry: JobRegistry, max_concurrency: int,
+                 max_retries: int = 0) -> None:
         self.registry = registry
-        self._semaphore = threading.Semaphore(max(1, max_concurrency))
+        self.max_concurrency = max(1, max_concurrency)
+        # 仅用于基础设施错误（进程启动失败）的重试；求解/收敛失败不重试（§7.4）
+        self.max_retries = max(0, max_retries)
+        self._semaphore = threading.Semaphore(self.max_concurrency)
         self._processes: dict[str, subprocess.Popen] = {}
         self._lock = threading.Lock()
 
@@ -122,15 +126,26 @@ class JobRunner:
             stdout_path = Path(record.stdout_path)
             stdout_path.parent.mkdir(parents=True, exist_ok=True)
             with open(stdout_path, "wb") as sink:
-                process = subprocess.Popen(
-                    command,
-                    cwd=record.cwd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=sink,
-                    stderr=subprocess.STDOUT,
-                    creationflags=CREATE_NO_WINDOW,
-                    start_new_session=(os.name != "nt"),
-                )
+                process = None
+                start_error: OSError | None = None
+                for attempt in range(self.max_retries + 1):
+                    try:
+                        process = subprocess.Popen(
+                            command,
+                            cwd=record.cwd,
+                            stdin=subprocess.DEVNULL,
+                            stdout=sink,
+                            stderr=subprocess.STDOUT,
+                            creationflags=CREATE_NO_WINDOW,
+                            start_new_session=(os.name != "nt"),
+                        )
+                        break
+                    except OSError as error:
+                        # 仅基础设施错误重试；求解失败不在此列（§7.4）
+                        start_error = error
+                        time.sleep(0.5 * (attempt + 1))
+                if process is None:
+                    raise start_error  # type: ignore[misc]
                 with self._lock:
                     self._processes[record.job_id] = process
                 record.pid = process.pid
@@ -156,18 +171,20 @@ class JobRunner:
 
             record.returncode = returncode
             record.ended_at = time.time()
-            latest = self.registry.get(record.job_id, record.case)
-            if latest is not None and latest.state == "cancelled":
-                # 运行期间被 cancel_job 终止：保留 cancelled，不重新判定
-                record.state = "cancelled"
-                record.diagnosis = latest.diagnosis
-            elif record.state == "timeout":
-                pass  # 保留 timeout，但已记录真实退出码与结束时间
-            else:
-                state, diagnosis = classify(returncode, tail_text(stdout_path))
-                record.state = state
-                record.diagnosis = diagnosis
-            self.registry.save(record)
+            with self._lock:
+                # 终态判定与 cancel() 互斥：否则线程可能以 failed 覆盖
+                # cancel 刚写入的 cancelled（读-改-写竞态）
+                latest = self.registry.get(record.job_id, record.case)
+                if latest is not None and latest.state == "cancelled":
+                    record.state = "cancelled"
+                    record.diagnosis = latest.diagnosis
+                elif record.state == "timeout":
+                    pass  # 保留 timeout，但已记录真实退出码与结束时间
+                else:
+                    state, diagnosis = classify(returncode, tail_text(stdout_path))
+                    record.state = state
+                    record.diagnosis = diagnosis
+                self.registry.save(record)
         except Exception as error:  # noqa: BLE001 - 任何启动失败都要落到作业记录里
             record.state = "failed"
             record.error = f"{type(error).__name__}: {error}"
@@ -186,19 +203,21 @@ class JobRunner:
 
         with self._lock:
             process = self._processes.get(record.job_id)
+            latest = self.registry.get(record.job_id, record.case)
+            if latest is not None and latest.state in {"done", "failed", "cancelled"}:
+                return False, f"作业已结束（{latest.state}），无需取消"
+            if process is not None and process.poll() is not None:
+                return False, "进程已自行结束"
 
-        pid = record.pid
-        if process is not None and process.poll() is not None:
-            return False, "进程已自行结束"
-
-        if pid is not None:
-            ok, detail = _terminate_tree(pid, process)
-            if not ok:
-                return False, detail
-        record.state = "cancelled"
-        record.ended_at = time.time()
-        record.diagnosis = record.diagnosis + ["已被 cancel_job 终止"]
-        self.registry.save(record)
+            pid = record.pid or (latest.pid if latest else None)
+            if pid is not None:
+                ok, detail = _terminate_tree(pid, process)
+                if not ok:
+                    return False, detail
+            record.state = "cancelled"
+            record.ended_at = time.time()
+            record.diagnosis = record.diagnosis + ["已被 cancel_job 终止"]
+            self.registry.save(record)
         return True, "已发送终止信号"
 
     # --- 查询 ---

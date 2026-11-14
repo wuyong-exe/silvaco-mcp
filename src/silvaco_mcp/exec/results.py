@@ -1,7 +1,8 @@
 """结果回读：extract 标量优先，其次曲线与云图。
 
-原则（DESIGN.md §3.5）：**官方 extract 的结果优先于 Python 重算**。
-Python 只负责把已有数据摆出来，不做物理推断。
+原则（DESIGN.md §3.5/§9.2）：**官方 extract 的结果优先于 Python 重算**；
+Python 只做忠实解析与带出处的派生——每个数值都是信封，可回到
+文件、hash、信号、参数与假设。
 """
 
 from __future__ import annotations
@@ -12,10 +13,12 @@ from pathlib import Path
 from ..errors import SilvacoError
 from ..fields import STRUCTURE_FIELDS
 from ..log import read_curves
+from ..metrics import recipes as recipe_mod
 from ..models import CurveSet, Structure
 from ..render import render_curves, render_field, render_materials
 from ..structure import read_structure
 from .extract import ExtractResult, read_extract
+from .record import ExperimentRecord, InputRef, RecordStore, ValueEnvelope, sha256_of
 from .workspace import CaseWorkspace
 
 #: 电极电流码族（20..23），用作默认纵轴
@@ -72,6 +75,7 @@ def curve_metrics(curve_set: CurveSet) -> list[dict]:
                 "code": signal.code,
                 "name": signal.name,
                 "unit": signal.unit,
+                "source": "statistic",
                 "points": int(values.size),
                 "min": float(values.min()),
                 "max": float(values.max()),
@@ -82,6 +86,53 @@ def curve_metrics(curve_set: CurveSet) -> list[dict]:
             }
         )
     return metrics
+
+
+def compute_values(
+    curves: CurveSet | None,
+    structure: Structure | None,
+    *,
+    deck_text: str | None = None,
+    deck_path: str | None = None,
+    curve_sha256: str | None = None,
+    structure_sha256: str | None = None,
+    deck_sha256: str | None = None,
+) -> list[ValueEnvelope]:
+    """对可用数据运行已注册配方，返回结果信封。
+
+    输入缺失或适用性检查不通过时，对应配方返回 ``verification=failed``
+    的信封（带原因），不影响其它配方。
+    """
+    envelopes: list[ValueEnvelope] = []
+
+    if curves is not None and curves.points > 0:
+        voltage_code = next((c for c in (2, 3, 4, 5) if c in curves.codes), None)
+        current_code = next((c for c in (20, 21, 22, 23) if c in curves.codes), None)
+        if voltage_code is not None and current_code is not None:
+            refs = [
+                InputRef(file=str(curves.source), sha256=curve_sha256 or "",
+                         signal=voltage_code),
+                InputRef(file=str(curves.source), sha256=curve_sha256 or "",
+                         signal=current_code),
+            ]
+            envelopes.append(recipe_mod.run_diode_ideality(
+                curves.signal(voltage_code).values,
+                curves.signal(current_code).values,
+                refs,
+            ))
+
+    if structure is not None:
+        str_ref = InputRef(file=str(structure.source), sha256=structure_sha256 or "")
+        envelopes.append(recipe_mod.run_si_consumption(structure, [str_ref]))
+        if deck_text:
+            envelopes.append(recipe_mod.run_deal_grove(
+                structure, [str_ref],
+                deck_text=deck_text,
+                deck_path=deck_path,
+                deck_sha256=deck_sha256,
+            ))
+
+    return envelopes
 
 
 def collect_results(

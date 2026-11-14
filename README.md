@@ -3,7 +3,7 @@
 Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck、提交仿真、
 查询作业、回读结果。设计见 [DESIGN.md](DESIGN.md)。
 
-当前进度：**第二步完成（解析层 + 执行闭环）**。skill 层尚未开始。
+当前进度：**第三步完成（证据链与结果契约）**。skill 层尚未开始。
 
 ## 工具
 
@@ -14,9 +14,28 @@ Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck�
 | `run_deck` | 提交 deck 到案例工作区并异步执行 | 起进程、占算力 |
 | `get_job_status` | 作业状态、stdout 尾部、失败诊断 | 只读 |
 | `cancel_job` | 终止运行中的作业（含子进程） | 杀进程 |
-| `read_results` | extract 标量 + 曲线 + 云图 + PNG | 只读（写 PNG 到案例目录） |
+| `read_results` | extract 标量 + 曲线 + 云图 + PNG + **结果契约信封** | 只读（写 PNG 到案例目录） |
 
 资源：`silvaco://install`、`silvaco://config`。
+
+## 证据链（结果契约）
+
+每次运行自动生成 `cases/<case>/record-<id>.json`（ExperimentRecord）：
+deck 与产物的 sha256、作业关联、派生值信封。每个派生值携带：
+
+```json
+{"name": "n_ideality", "value": 1.00138, "source": "derived",
+ "recipe": "diode.ideality@1", "inputs": [{"file": "...", "sha256": "..."}],
+ "assumptions": ["low-injection"], "verification": "analytic-pass"}
+```
+
+验证阶梯（DESIGN.md §3.7）：可复现 → 结构自检 → 物理自洽 → 解析对照 → 基准对照。
+前四层无需外部参考，覆盖自动化仿真常态；基准（如用户手动跑的 TonyPlot 图）
+作为可事后挂接的例外，挂接时登记出处 deck hash。产物被改动一个字节，
+对应信封自动降级 `failed`（反篡改是机器断言）。
+
+内置配方：`diode.ideality@1`（理想因子）、`proc.si-consumption@1`（消耗比自洽）、
+`proc.deal-grove@1`（氧化厚度对照，系数来源见源码注释）。
 
 **信任边界**：`run_deck` 执行的是你提供的 deck，等价于以当前用户权限运行任意仿真脚本。
 本服务只应在可信的本地环境使用。
@@ -58,9 +77,9 @@ silvaco-mcp            # stdio
 |---|---|---|
 | `SILVACO_HOME` | 安装根 | 探测常见路径 |
 | `SILVACO_WORKSPACE` | 案例工作区 | `./cases` |
-| `SILVACO_MAX_CONCURRENCY` | 并发仿真数 | `2` |
+| `SILVACO_MAX_CONCURRENCY` | 并发仿真数；不设置时自动建议并封顶 2 | 自动 |
 | `SILVACO_JOB_TIMEOUT` | 单任务超时（秒） | `3600` |
-| `SILVACO_MAX_RETRIES` | 重试上限 | `2` |
+| `SILVACO_MAX_RETRIES` | 进程启动失败的重试上限（求解失败不重试） | `2` |
 
 ## 命令行
 

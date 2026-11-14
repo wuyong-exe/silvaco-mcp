@@ -40,8 +40,11 @@ LAUNCHER_NAME = "silvaco.exe"
 class Settings:
     install_root: Path | None
     workspace_root: Path
-    max_concurrency: int = 2
+    #: None = 自动（建议值封顶 2，见 §7.4）；显式配置时优先于自动建议
+    max_concurrency: int | None = None
     job_timeout_s: float = 3600.0
+    #: 仅用于基础设施错误（进程启动失败）的重试上限；
+    #: 求解/收敛失败不自动重试，必须走受控退化实验（§3.6/§7.4）
     max_retries: int = 2
 
     @property
@@ -64,6 +67,17 @@ def _env_int(name: str, default: int) -> int:
     except ValueError:
         return default
     return value if value > 0 else default
+
+
+def _env_int_or_none(name: str) -> int | None:
+    raw = os.environ.get(name)
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
 
 
 def _env_float(name: str, default: float) -> float:
@@ -96,7 +110,7 @@ def load_settings() -> Settings:
     return Settings(
         install_root=find_install_root(),
         workspace_root=workspace,
-        max_concurrency=_env_int("SILVACO_MAX_CONCURRENCY", 2),
+        max_concurrency=_env_int_or_none("SILVACO_MAX_CONCURRENCY"),
         job_timeout_s=_env_float("SILVACO_JOB_TIMEOUT", 3600.0),
         max_retries=_env_int("SILVACO_MAX_RETRIES", 2),
     )

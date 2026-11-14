@@ -436,6 +436,9 @@ def _results(args: argparse.Namespace) -> int:
         return 1
 
     print(f"案例     {payload['case']}  作业状态 {payload.get('job_state')}")
+    record = payload.get("record") or {}
+    if record.get("deck", {}).get("sha256"):
+        print(f"记录     {record.get('record_id')}  deck sha256 {record['deck']['sha256'][:12]}…")
     extract = payload.get("extract") or {}
     scalars = extract.get("scalars") or []
     if scalars:
@@ -447,6 +450,14 @@ def _results(args: argparse.Namespace) -> int:
         print("extract  曲线:")
         for item in curves:
             print(f"  {item['name']}  {item['points']} 点   ({item['source']})")
+    values = payload.get("values") or []
+    if values:
+        print("派生值   (结果契约信封):")
+        for item in values:
+            print(f"  {item['name']} = {item['value']:.6g} {item.get('unit') or ''}  "
+                  f"[{item.get('source')}/{item.get('verification')}]  {item.get('recipe') or '-'}")
+            for note in filter(None, [item.get("note")]):
+                print(f"      ! {note}")
     for png in payload.get("pngs") or []:
         print(f"图像     {png['path']}  ({png['bytes']} bytes)")
     for note in (payload.get("notes") or []) + (extract.get("notes") or []):

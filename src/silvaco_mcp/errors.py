@@ -100,3 +100,7 @@ class FieldNotFound(SilvacoError, KeyError):
 
     def __str__(self) -> str:  # KeyError 会给 message 加上引号，这里还原
         return str(self.args[0]) if self.args else super().__str__()
+
+
+class ContractError(SilvacoError):
+    """结果契约违规：信封缺字段、来源与配方不匹配、验证状态自封等。"""

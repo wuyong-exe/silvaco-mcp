@@ -102,12 +102,18 @@ class JobRegistry:
     def save(self, record: JobRecord) -> None:
         path = self.job_path(record.case, record.job_id)
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(
-            json.dumps(record.as_dict(), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        os.replace(temporary, path)
+        # Windows 下并发写同一目标时，固定 .tmp 名会互相碰撞（WinError 32），
+        # 因此每个写入者使用唯一的临时名，再原子替换
+        temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+        try:
+            temporary.write_text(
+                json.dumps(record.as_dict(), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            os.replace(temporary, path)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            raise
 
     def get(self, job_id: str, case: str | None = None) -> JobRecord | None:
         if case:

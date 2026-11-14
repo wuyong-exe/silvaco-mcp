@@ -13,9 +13,10 @@ from pathlib import Path
 
 from ..config import Settings, load_settings
 from .check import SUPPORTED_SIMULATORS, check_deck, first_go_target, go_targets
-from .detect import detect_silvaco
+from .detect import detect_silvaco, read_resources, resolve_concurrency
 from .jobs import JobRecord, JobRegistry
-from .results import collect_results, summarize
+from .record import RecordStore, refresh_artifacts, sha256_of
+from .results import collect_results, compute_values, summarize
 from .runner import JobRunner, recover
 from .workspace import prepare_case, slugify
 
@@ -25,16 +26,20 @@ _RUNNER_LOCK = threading.Lock()
 _TERMINAL = {"done", "failed", "cancelled"}
 
 
-def _runner(settings: Settings) -> JobRunner:
-    key = (str(settings.workspace_root), settings.max_concurrency)
+def _runner(settings: Settings, resources=None) -> tuple[JobRunner, str]:
+    """按 §7.4 解析并发数：显式配置优先，否则自动建议并封顶 2。"""
+    if resources is None:
+        resources = read_resources()
+    value, reason = resolve_concurrency(settings.max_concurrency, resources)
+    key = (str(settings.workspace_root), value)
     with _RUNNER_LOCK:
         runner = _RUNNERS.get(key)
         if runner is None:
             registry = JobRegistry(settings)
             recover(registry)
-            runner = JobRunner(registry, settings.max_concurrency)
+            runner = JobRunner(registry, value, max_retries=settings.max_retries)
             _RUNNERS[key] = runner
-        return runner
+        return runner, reason
 
 
 def run_deck(
@@ -128,17 +133,29 @@ def run_deck(
         timeout_s=float(timeout_s) if timeout_s else settings.job_timeout_s,
         cwd=workspace.root,
     )
-    _runner(settings).submit(record, [str(install.launcher), simulator, deck_file.name])
-
+    store = RecordStore(settings.workspace_root)
+    experiment = store.create(
+        case=case_name,
+        job_id=record.job_id,
+        deck_path=deck_file,
+        simulator_app=simulator,
+    )
+    runner, concurrency_reason = _runner(settings, install.resources)
+    runner.submit(record, [str(install.launcher), simulator, deck_file.name])
     payload = {
         "ok": True,
         "job": record.as_dict(),
         "simulator": simulator,
         "case": case_name,
         "check": report.as_dict(),
+        "record": experiment.as_dict(),
+        "concurrency": {"effective": runner.max_concurrency, "reason": concurrency_reason},
     }
     if wait:
         payload["wait"] = _wait_for(registry, record, wait_timeout_s)
+        # wait 结束后刷新 job 快照，避免调用方读到提交时的旧状态
+        if payload["wait"].get("state") in _TERMINAL:
+            payload["job"] = payload["wait"]
     return payload
 
 
@@ -173,7 +190,10 @@ def get_job_status(
     record = registry.get(job_id, slugify(case) if case else None)
     if record is None:
         return {"ok": False, "error": f"未找到作业 {job_id}"}
-    status = _runner(settings).status(record, tail_lines=tail_lines)
+    runner, concurrency_reason = _runner(settings)
+    status = runner.status(record, tail_lines=tail_lines)
+    status["concurrency"] = {"effective": runner.max_concurrency,
+                             "reason": concurrency_reason}
     return {"ok": True, **status}
 
 
@@ -188,7 +208,7 @@ def cancel_job(
     record = registry.get(job_id, slugify(case) if case else None)
     if record is None:
         return {"ok": False, "error": f"未找到作业 {job_id}"}
-    ok, message = _runner(settings).cancel(record)
+    ok, message = _runner(settings)[0].cancel(record)
     current = registry.get(record.job_id, record.case) or record
     return {"ok": ok, "message": message, "job": current.as_dict()}
 
@@ -211,7 +231,14 @@ def read_results(
         record = registry.get(job_id, slugify(case) if case else None)
         if record is None:
             return {"ok": False, "error": f"未找到作业 {job_id}"}
-    elif case is None:
+    elif case is not None:
+        # 按案例取最新作业——"读该案例的最新结果"是常态入口
+        slug = slugify(case)
+        candidates = [r for r in registry.list(limit=50) if r.case == slug]
+        record = candidates[0] if candidates else None
+        if record is None:
+            return {"ok": False, "error": f"案例 {case} 下没有任何作业"}
+    else:
         return {"ok": False, "error": "需要 job_id 或 case 之一"}
 
     if record is not None:
@@ -240,11 +267,54 @@ def read_results(
         field_code=field_code,
         render=render,
     )
+
+    # 证据链：确保记录存在 → 运行配方 → 回填产物 hash → 反篡改复验 → 落盘
+    store = RecordStore(settings.workspace_root)
+    if record is not None:
+        experiment = store.ensure_for_job(
+            case=record.case,
+            job_id=record.job_id,
+            deck_path=Path(record.deck),
+            simulator_app=record.simulator,
+        )
+    else:
+        experiment = store.create(
+            case=case_name,
+            job_id="no-job",
+            deck_path=deck_path or (case_dir / "unknown.in"),
+            simulator_app="unknown",
+        )
+    deck_text = None
+    deck_file = Path(experiment.deck.file)
+    if deck_file.is_file():
+        deck_text = deck_file.read_text(encoding="latin-1", errors="replace")
+    envelopes = compute_values(
+        collected.curves,
+        collected.structure,
+        deck_text=deck_text,
+        deck_path=str(deck_file) if deck_file.is_file() else None,
+        curve_sha256=sha256_of(collected.curves.source) if collected.curves else None,
+        structure_sha256=(sha256_of(collected.structure.source)
+                          if collected.structure else None),
+        deck_sha256=sha256_of(deck_file),
+    )
+    for envelope in envelopes:
+        experiment.upsert_value(envelope)
+    refresh_artifacts(experiment, case_dir)
+    store.revalidate(experiment, case_dir)
+    store.save(experiment)
+
     payload = {
         "ok": True,
         "case": case_name,
         "job_state": job_state,
         "job": job_payload,
+        "record": {
+            "record_id": experiment.record_id,
+            "deck": experiment.deck.__dict__,
+            "artifacts": [a.__dict__ for a in experiment.artifacts],
+        },
+        "values": [v.as_dict() for v in experiment.values],
     }
     payload.update(summarize(collected, case_dir))
     return payload

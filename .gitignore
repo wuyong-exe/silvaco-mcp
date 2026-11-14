@@ -79,6 +79,10 @@ license*.dat
 licenses/
 SILVACO_LICENSE*
 
+# ---- 用户提供的本地测试材料（不入库） ----
+/aa.in
+/aa.png
+
 # ---- 编辑器 / 系统 ----
 .vscode/
 .idea/

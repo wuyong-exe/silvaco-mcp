@@ -81,4 +81,4 @@ def test_read_results_requires_identifier(tmp_path: Path) -> None:
 def test_read_results_missing_case(tmp_path: Path) -> None:
     payload = read_results(case="nope", settings=_settings(tmp_path))
     assert not payload["ok"]
-    assert "不存在" in payload["error"]
+    assert "nope" in payload["error"]

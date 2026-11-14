@@ -92,13 +92,32 @@ class ResourceInfo:
     cpu_count: int | None
     memory_gb: float | None
     suggested_concurrency: int
+    effective_concurrency: int = 2
+    concurrency_reason: str = ""
 
     def as_dict(self) -> dict:
         return {
             "cpu_count": self.cpu_count,
             "memory_gb": self.memory_gb,
             "suggested_concurrency": self.suggested_concurrency,
+            "effective_concurrency": self.effective_concurrency,
+            "concurrency_reason": self.concurrency_reason,
         }
+
+
+def resolve_concurrency(configured: int | None,
+                        resources: ResourceInfo) -> tuple[int, str]:
+    """并发决策（DESIGN.md §7.4）：显式配置优先，否则自动建议并封顶 2。
+
+    返回 ``(生效值, 原因)``——原因随结果返回，让 agent 能解释排队。
+    """
+    if configured:
+        return max(1, configured), f"配置: SILVACO_MAX_CONCURRENCY={configured}"
+    value = min(resources.suggested_concurrency, 2)
+    return value, (
+        f"auto: 内存 {resources.memory_gb}GB、建议 {resources.suggested_concurrency}，"
+        "按 §7.4 封顶 2（更高并发需显式配置）"
+    )
 
 
 @dataclass(frozen=True)
@@ -320,7 +339,15 @@ def detect_silvaco(
     ``probe_banner=False`` 时只做文件系统扫描，不启动任何进程。
     """
     settings = settings or load_settings()
-    resources = read_resources()
+    base_resources = read_resources()
+    effective, reason = resolve_concurrency(settings.max_concurrency, base_resources)
+    resources = ResourceInfo(
+        cpu_count=base_resources.cpu_count,
+        memory_gb=base_resources.memory_gb,
+        suggested_concurrency=base_resources.suggested_concurrency,
+        effective_concurrency=effective,
+        concurrency_reason=reason,
+    )
     root = settings.install_root
     issues: list[str] = []
 

@@ -1,0 +1,44 @@
+{
+  "name": "birdbeak",
+  "description": "热氧化鸟嘴基准：用户提供 aa.in，手动 DeckBuild 运行后 TonyPlot 截图（aa.png），边界数值化于此",
+  "reference": {
+    "source": "manual DeckBuild run + TonyPlot screenshot",
+    "reference_deck_sha256": "3d0e7275b1fa7016fa8d4f896a0a58ab33e13ed46f8e083680b6d171b68e0c25",
+    "reference_image": {
+      "path": "aa.png",
+      "sha256": "19d2efb6f0c5ea8943bb46c78aebc3ba859861c379320efc4ec3db06015391ed",
+      "required": false
+    },
+    "note": "reference_deck_sha256 用于防止拿不同 deck 的结果当基准（鸟嘴案例实证教训）"
+  },
+  "tolerance_um": 0.012,
+  "boundaries": {
+    "-0.9": {
+      "SiO2_top": -0.305,
+      "Si_SiO2_interface": 0.252
+    },
+    "-0.5": {
+      "SiO2_top": -0.303,
+      "Si_SiO2_interface": 0.25
+    },
+    "0.05": {
+      "SiO2_top": -0.261,
+      "Si_SiO2_interface": 0.207
+    },
+    "0.5": {
+      "Nitride_top": -0.137,
+      "Nitride_bottom": -0.035,
+      "Si_SiO2_interface": 0.012
+    },
+    "0.9": {
+      "Nitride_top": -0.12,
+      "Nitride_bottom": -0.02,
+      "Si_SiO2_interface": 0.001
+    }
+  },
+  "derived_checks": {
+    "field_oxide_thickness_um": 0.557,
+    "si_consumption_ratio": 0.452,
+    "expected_ratio": 0.44
+  }
+}
