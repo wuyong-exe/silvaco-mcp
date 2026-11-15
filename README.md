@@ -136,8 +136,8 @@ testcases/                                手动测试案例集与测试说明�
 ## 测试
 
 手动测试案例放在 [testcases/](testcases/README.md)——每个案例一个文件夹
-（deck + 手动参考输出），在独立 worktree 中按其 README 的流程验收，
-审核后合并回 main。
+（deck + 手动参考输出）。**材料只进 `testing` 分支**（长寿命分支 + 常驻
+worktree），main 保持纯代码与文档；测试流程与分支分层见其 README。
 
 ## 许可证
 
