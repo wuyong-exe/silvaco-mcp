@@ -37,7 +37,8 @@ class Collected:
 
 
 def _newest(directory: Path, pattern: str) -> Path | None:
-    files = sorted(directory.glob(pattern), key=lambda p: p.stat().st_mtime)
+    # rglob：分段执行的产物在 stages/<nn>-<sim>/ 子目录里
+    files = sorted(directory.rglob(pattern), key=lambda p: p.stat().st_mtime)
     return files[-1] if files else None
 
 
@@ -173,6 +174,7 @@ def collect_results(
         return collected
 
     workspace = CaseWorkspace(case_dir)
+    workspace.results.mkdir(parents=True, exist_ok=True)
     if collected.curves is not None and collected.curves.points > 0:
         chosen_x = x_code if x_code is not None else default_xy(collected.curves)[0]
         chosen_y = y_codes if y_codes else default_xy(collected.curves)[1]

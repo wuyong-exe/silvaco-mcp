@@ -18,8 +18,10 @@ from .config import load_settings
 from .exec.api import (
     cancel_job as _cancel_job,
     get_job_status as _get_job_status,
+    plan_deck as _plan_deck,
     read_results as _read_results,
     run_deck as _run_deck,
+    run_pipeline as _run_pipeline,
 )
 from .exec.check import check_deck as _check_deck
 from .exec.detect import detect_silvaco as _detect_silvaco
@@ -92,6 +94,37 @@ def run_deck(
 
 
 @mcp.tool()
+def plan_deck(
+    deck_path: str | None = None,
+    deck_text: str | None = None,
+    case: str | None = None,
+) -> dict:
+    """为多求解器 deck（athena → atlas）生成显式分段计划，**不运行**。
+
+    返回段序列、交接方式、每处注入的 transformations、produces/consumes。
+    计划落盘到 ``cases/<case>/plan.json``；确认后用 run_pipeline 执行。
+    """
+    return _plan_deck(deck_path=deck_path, deck_text=deck_text, case=case)
+
+
+@mcp.tool()
+def run_pipeline(
+    deck_path: str | None = None,
+    deck_text: str | None = None,
+    case: str | None = None,
+    wait_timeout_s: float = 1800.0,
+) -> dict:
+    """按 ExecutionPlan 串行执行各段（athena → atlas）。
+
+    每段一个 job；前段非 done 时后段标记 blocked 不执行。
+    DeckBuild auto-interface 的隐式交接会以 ``mesh infile=`` 注入，
+    注入处全部记录在计划里。结果读取用 read_results(case=…)。
+    """
+    return _run_pipeline(deck_path=deck_path, deck_text=deck_text,
+                         case=case, wait_timeout_s=wait_timeout_s)
+
+
+@mcp.tool()
 def get_job_status(
     job_id: str | None = None,
     case: str | None = None,
@@ -123,15 +156,16 @@ def read_results(
     y_codes: list[int] | None = None,
     field_code: int | None = None,
     render: bool = True,
+    recipe_id: str | None = None,
+    vd: float | None = None,
 ) -> dict:
     """读取一个案例的结果。
 
-    返回顺序体现优先级：extract 标量 → 曲线 → 云图。
-    ``render=True`` 会把曲线与云图渲染成 PNG 写到 ``<case>/results/``，
-    并在 ``pngs`` 中返回路径。
+    返回顺序体现优先级：extract 标量 → 曲线 → 云图 → 派生值信封。
+    ``render=True`` 会把曲线与云图渲染成 PNG 写到 ``<case>/results/``。
 
-    用码来指定要画什么：``x_code``/``y_codes`` 对应 .log 的列码，
-    ``field_code`` 对应 .str 的字段码（未知码会原样保留为 code:<n>）。
+    ``recipe_id="mos.vt.max-slope@1"`` 可对指定信号运行 Vt 提取
+    （需 ``x_code``=栅压码、``y_codes``=[漏电流码]、``vd``=漏压声明值）。
     """
     return _read_results(
         job_id=job_id,
@@ -140,6 +174,8 @@ def read_results(
         y_codes=y_codes,
         field_code=field_code,
         render=render,
+        recipe_id=recipe_id,
+        vd=vd,
     )
 
 

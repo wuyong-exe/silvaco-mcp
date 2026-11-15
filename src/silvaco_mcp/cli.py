@@ -17,8 +17,10 @@ from . import __version__
 from .errors import NotCurveFile, NotStructureFile, SilvacoError
 from .exec.api import (
     get_job_status as job_status,
+    plan_deck as plan_multideck,
     read_results as collect_case_results,
     run_deck as submit_deck,
+    run_pipeline as run_multistage,
 )
 from .exec.check import check_deck
 from .exec.detect import detect_silvaco
@@ -50,6 +52,17 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("--png", type=Path, default=None, help="输出 PNG 路径")
     inspect.add_argument("--points", type=int, default=4000, help="曲线抽稀上限")
     inspect.add_argument("--json", action="store_true", help="以 JSON 输出摘要")
+
+    plan = subparsers.add_parser("plan", help="多求解器 deck 生成分段计划（不运行）")
+    plan.add_argument("path", type=Path)
+    plan.add_argument("--case", default=None)
+    plan.add_argument("--json", action="store_true")
+
+    pipeline = subparsers.add_parser("pipeline", help="按计划串行执行多求解器 deck")
+    pipeline.add_argument("path", type=Path)
+    pipeline.add_argument("--case", default=None)
+    pipeline.add_argument("--wait-timeout", type=float, default=1800.0)
+    pipeline.add_argument("--json", action="store_true")
 
     detect = subparsers.add_parser("detect", help="探测本机 Silvaco 安装")
     detect.add_argument("--no-probe", action="store_true",
@@ -84,6 +97,9 @@ def build_parser() -> argparse.ArgumentParser:
     results.add_argument("--y", type=int, action="append", default=None)
     results.add_argument("--field", type=int, default=None)
     results.add_argument("--no-render", action="store_true")
+    results.add_argument("--recipe", default=None,
+                         help="对指定信号运行配方（如 mos.vt.max-slope@1）")
+    results.add_argument("--vd", type=float, default=None)
     results.add_argument("--json", action="store_true")
     return parser
 
@@ -97,6 +113,8 @@ def main(argv: list[str] | None = None) -> int:
         "run": _run,
         "status": _status,
         "results": _results,
+        "plan": _plan,
+        "pipeline": _pipeline,
     }
     handler = handlers.get(args.command)
     return handler(args) if handler else 2
@@ -289,6 +307,47 @@ def _fmt(value: float | None) -> str:
     return f"{value:.4g}"
 
 
+def _plan(args: argparse.Namespace) -> int:
+    payload = plan_multideck(deck_path=str(args.path), case=args.case)
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+    if not payload.get("ok"):
+        print(f"计划失败: {payload.get('error')}", file=sys.stderr)
+        return 1
+    plan = payload["plan"]
+    print(f"案例     {payload['case']}  交接 {plan['handoff']}  文件 {plan['handoff_file']}")
+    for sec in plan["sections"]:
+        print(f"段 {sec['index']}  {sec['simulator']}  "
+              f"produces={list(sec['produces'])}  consumes={list(sec['consumes'])}")
+        for tr in sec["transformations"]:
+            print(f"  注入  {tr['kind']}: {tr['injected']}  ({tr['reason']})")
+    for note in plan.get("limitations") or []:
+        print(f"  ! {note}")
+    print(f"计划文件 {payload['plan_file']}")
+    return 0
+
+
+def _pipeline(args: argparse.Namespace) -> int:
+    payload = run_multistage(deck_path=str(args.path), case=args.case,
+                             wait_timeout_s=args.wait_timeout)
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+    if not payload.get("ok"):
+        print(f"执行失败: {payload.get('error')}", file=sys.stderr)
+        return 1
+    print(f"管线     {payload['pipeline_id']}  交接 {payload['handoff']}")
+    for stage in payload["stages"]:
+        print(f"段 {stage['stage']}  {stage['simulator']:<8} {stage['state']}"
+              + (f"  {stage.get('duration_s')}s" if stage.get("duration_s") else ""))
+        for line in stage.get("diagnosis") or []:
+            print(f"  ! {line}")
+    for note in payload.get("limitations") or []:
+        print(f"  ! {note}")
+    return 0
+
+
 def _detect(args: argparse.Namespace) -> int:
     info = detect_silvaco(probe_banner=not args.no_probe)
     if args.json:
@@ -427,6 +486,8 @@ def _results(args: argparse.Namespace) -> int:
         y_codes=args.y,
         field_code=args.field,
         render=not args.no_render,
+        recipe_id=args.recipe,
+        vd=args.vd,
     )
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))

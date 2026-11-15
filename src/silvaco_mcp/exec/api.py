@@ -7,15 +7,19 @@ MCP 工具与 CLI 都调用这里，保持"工具薄、模块厚"。
 
 from __future__ import annotations
 
+import shutil
 import threading
 import time
+import uuid
 from pathlib import Path
 
 from ..config import Settings, load_settings
+from ..metrics import recipes as recipe_mod
+from . import pipeline as pipeline_mod
 from .check import SUPPORTED_SIMULATORS, check_deck, first_go_target, go_targets
 from .detect import detect_silvaco, read_resources, resolve_concurrency
 from .jobs import JobRecord, JobRegistry
-from .record import RecordStore, refresh_artifacts, sha256_of
+from .record import InputRef, RecordStore, refresh_artifacts, sha256_of
 from .results import collect_results, compute_values, summarize
 from .runner import JobRunner, recover
 from .workspace import prepare_case, slugify
@@ -159,6 +163,158 @@ def run_deck(
     return payload
 
 
+def plan_deck(
+    *,
+    deck_path: str | None = None,
+    deck_text: str | None = None,
+    case: str | None = None,
+    settings: Settings | None = None,
+) -> dict:
+    """为多求解器 deck 生成显式分段计划（不运行）。
+
+    返回段序列、交接方式（explicit/injected）、每处注入的 transformations、
+    produces/consumes 与 hash；计划落盘到 ``cases/<case>/plan.json``。
+    """
+    settings = settings or load_settings()
+    if (deck_path is None) == (deck_text is None):
+        return {"ok": False, "error": "deck_path 与 deck_text 必须且只能提供其一"}
+
+    if deck_path is not None:
+        source = Path(deck_path).expanduser()
+        if not source.is_file():
+            return {"ok": False, "error": f"deck 不存在: {source}"}
+        text = source.read_text(encoding="latin-1", errors="replace")
+        deck_name = source.name
+    else:
+        text = deck_text or ""
+        deck_name = None
+
+    case_name = slugify(case or (Path(deck_name).stem if deck_name else "case"))
+    try:
+        plan = pipeline_mod.build_plan(text, case=case_name)
+    except ValueError as error:
+        return {"ok": False, "error": str(error)}
+
+    case_dir = pipeline_mod.write_plan_files(plan, settings)
+    return {"ok": True, "case": plan.case, "plan": plan.as_dict(),
+            "plan_file": str(case_dir / "plan.json")}
+
+
+def run_pipeline(
+    *,
+    deck_path: str | None = None,
+    deck_text: str | None = None,
+    case: str | None = None,
+    wait_timeout_s: float = 1800.0,
+    settings: Settings | None = None,
+) -> dict:
+    """按 ExecutionPlan 串行执行各段（athena → atlas）。
+
+    交接：前段把 handoff_file 复制到后段目录并登记 hash；前段非 done
+    时后段标记 blocked 不执行（§7.6 串行规则）。每段一个 job 与
+    ExperimentRecord，共享同一 pipeline_id。
+    """
+    settings = settings or load_settings()
+    if (deck_path is None) == (deck_text is None):
+        return {"ok": False, "error": "deck_path 与 deck_text 必须且只能提供其一"}
+
+    if deck_path is not None:
+        source = Path(deck_path).expanduser()
+        if not source.is_file():
+            return {"ok": False, "error": f"deck 不存在: {source}"}
+        text = source.read_text(encoding="latin-1", errors="replace")
+        deck_name = source.name
+    else:
+        text = deck_text or ""
+        deck_name = None
+
+    case_name = slugify(case or (Path(deck_name).stem if deck_name else "case"))
+    try:
+        plan = pipeline_mod.build_plan(text, case=case_name)
+    except ValueError as error:
+        return {"ok": False, "error": str(error)}
+
+    install = detect_silvaco(settings, probe_banner=False)
+    if install.launcher is None:
+        return {"ok": False, "error": "未找到 Silvaco 启动器；请设置 SILVACO_HOME"}
+
+    case_dir = pipeline_mod.write_plan_files(plan, settings)
+    pipeline_id = uuid.uuid4().hex[:12]
+    store = RecordStore(settings.workspace_root)
+    registry = JobRegistry(settings)
+    runner, concurrency_reason = _runner(settings, install.resources)
+
+    stages: list[dict] = []
+    handoff_file = plan.handoff_file
+    prev_ok = True
+
+    for index, section in enumerate(plan.sections, 1):
+        stage_dir = case_dir / "stages" / f"{index:02d}-{section.simulator}"
+        if not prev_ok:
+            stages.append({
+                "stage": index, "simulator": section.simulator,
+                "state": "blocked",
+                "reason": "前段未完成，按 §7.6 串行规则跳过",
+            })
+            continue
+
+        deck_file = stage_dir / "deck.in"
+        job = registry.create(
+            case=plan.case,
+            simulator=section.simulator,
+            deck=deck_file,
+            mode="pipeline",
+            timeout_s=settings.job_timeout_s,
+            cwd=stage_dir,
+        )
+        experiment = store.create(
+            case=plan.case,
+            job_id=job.job_id,
+            deck_path=deck_file,
+            simulator_app=section.simulator,
+            pipeline_id=pipeline_id,
+        )
+        runner.submit(job, [str(install.launcher), section.simulator, "deck.in"])
+        final = _wait_for(registry, job, wait_timeout_s)
+        stage_state = final.get("state")
+
+        handoff_note = None
+        if stage_state == "done" and handoff_file:
+            handoff_path = stage_dir / handoff_file
+            if not handoff_path.is_file():
+                handoff_note = f"交接文件 {handoff_file} 未生成；后段可能无法加载结构"
+            elif index < len(plan.sections):
+                next_dir = (case_dir / "stages"
+                            / f"{index + 1:02d}-{plan.sections[index].simulator}")
+                next_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(handoff_path, next_dir / handoff_file)
+
+        stages.append({
+            "stage": index,
+            "simulator": section.simulator,
+            "job_id": job.job_id,
+            "record_id": experiment.record_id,
+            "state": stage_state,
+            "duration_s": final.get("duration_s"),
+            "diagnosis": final.get("diagnosis"),
+            "note": handoff_note,
+        })
+        if stage_state != "done":
+            prev_ok = False
+
+    return {
+        "ok": all(s.get("state") == "done" for s in stages),
+        "pipeline_id": pipeline_id,
+        "case": plan.case,
+        "handoff": plan.handoff,
+        "handoff_file": handoff_file,
+        "limitations": plan.limitations,
+        "concurrency": {"effective": runner.max_concurrency,
+                        "reason": concurrency_reason},
+        "stages": stages,
+    }
+
+
 def _wait_for(registry: JobRegistry, record: JobRecord, wait_timeout_s: float) -> dict:
     deadline = time.time() + max(1.0, wait_timeout_s)
     while time.time() < deadline:
@@ -221,6 +377,8 @@ def read_results(
     y_codes: list[int] | None = None,
     field_code: int | None = None,
     render: bool = True,
+    recipe_id: str | None = None,
+    vd: float | None = None,
     settings: Settings | None = None,
 ) -> dict:
     settings = settings or load_settings()
@@ -241,16 +399,15 @@ def read_results(
     else:
         return {"ok": False, "error": "需要 job_id 或 case 之一"}
 
+    # 案例根目录恒定（分段执行的产物在 stages/ 子目录，靠 rglob 查找）
+    case_name = slugify(record.case if record is not None else (case or ""))
+    case_dir = settings.case_dir(case_name)
     if record is not None:
-        case_dir = Path(record.cwd)
         deck_path = Path(record.deck)
         stdout_path = Path(record.stdout_path)
-        case_name = record.case
         job_state = record.state
         job_payload = record.as_dict()
     else:
-        case_name = slugify(case or "")
-        case_dir = settings.case_dir(case_name)
         if not case_dir.is_dir():
             return {"ok": False, "error": f"案例目录不存在: {case_dir}"}
         deck_path = _newest(case_dir, "*.in")
@@ -302,6 +459,30 @@ def read_results(
         experiment.upsert_value(envelope)
     refresh_artifacts(experiment, case_dir)
     store.revalidate(experiment, case_dir)
+
+    # 显式配方入口：对指定信号运行单个配方（如 mos.vt.max-slope@1）
+    if recipe_id:
+        if collected.curves is None or x_code is None or not y_codes or len(y_codes) != 1:
+            return {"ok": False,
+                    "error": "配方需要通过 x_code/y_codes 各指定一个信号码"}
+        signal_x = collected.curves.signal(x_code).values
+        signal_y = collected.curves.signal(y_codes[0]).values
+        refs = [InputRef(file=str(collected.curves.source),
+                         sha256=sha256_of(collected.curves.source),
+                         signal=x_code),
+                InputRef(file=str(collected.curves.source),
+                         sha256=sha256_of(collected.curves.source),
+                         signal=y_codes[0])]
+        if recipe_id == "mos.vt.max-slope@1":
+            envelope = recipe_mod.run_mos_vt(
+                signal_x, signal_y, refs,
+                drain_voltage=float(vd) if vd else 0.1,
+            )
+        else:
+            return {"ok": False,
+                    "error": f"配方 {recipe_id} 不能通过 read_results 直接运行"}
+        experiment.upsert_value(envelope)
+
     store.save(experiment)
 
     payload = {

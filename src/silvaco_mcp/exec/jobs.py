@@ -38,6 +38,7 @@ class JobRecord:
     stdout_path: str
     timeout_s: float
     created_at: float
+    pipeline_id: str | None = None
     started_at: float | None = None
     ended_at: float | None = None
     pid: int | None = None

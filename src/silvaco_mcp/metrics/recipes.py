@@ -143,6 +143,58 @@ def deal_grove_thickness(temperature_c: float, time_min: float,
     return (-a + math.sqrt(a * a + 4.0 * target)) / 2.0
 
 
+def run_mos_vt(
+    gate_voltage: np.ndarray,
+    drain_current: np.ndarray,
+    refs: list[InputRef],
+    *,
+    drain_voltage: float = 0.1,
+) -> ValueEnvelope:
+    """``mos.vt.max-slope@1``：官方 extract 的 max-slope Vt 定义的 Python 复刻。
+
+    官方定义（mos1ex01 文档）：取 |Id|-|Vg| 曲线最大斜率点的切线与 V 轴的
+    交点，减去 |Vd|/2。此配方是**定义的复刻**（§3.5 第三层），自证方式是
+    合成已知 Vt 的曲线恢复；对真实仿真数据无外部参考时诚实标 unverified。
+    """
+    recipe = RECIPES["mos.vt.max-slope@1"]
+    v = np.abs(np.asarray(gate_voltage, dtype=float))
+    i = np.abs(np.asarray(drain_current, dtype=float))
+    order = np.argsort(v)
+    v, i = v[order], i[order]
+    if v.size < 4:
+        return recipe.envelope(
+            "vt", float("nan"), refs, passed=False,
+            reason=f"数据点 {v.size} 个，少于 4",
+            params={"drain_voltage": drain_voltage},
+        )
+    if not np.all(np.isfinite(v)) or not np.all(np.isfinite(i)):
+        return recipe.envelope(
+            "vt", float("nan"), refs, passed=False,
+            reason="曲线含非有限值",
+        )
+    try:
+        peak = prim.max_slope_point(v, i)
+        intercept = prim.tangent_intercept(v, i, peak["index"])
+    except ValueError as error:
+        return recipe.envelope(
+            "vt", float("nan"), refs, passed=False,
+            reason=str(error),
+        )
+    vt = intercept - abs(drain_voltage) / 2.0
+    return recipe.envelope(
+        "vt", vt, refs,
+        unit="V",
+        params={"drain_voltage": drain_voltage,
+                "max_slope_at_vg": peak["x"],
+                "max_slope": peak["slope"],
+                "points": int(v.size)},
+        residuals={"tangent_intercept": intercept},
+        passed=True,
+        note="verification 语义：这是官方算法定义的计算；"
+             "与外部基准的对照另由 benchmark 层完成",
+    )
+
+
 RECIPES: dict[str, Recipe] = {
     r.full_id: r
     for r in (
@@ -168,6 +220,12 @@ RECIPES: dict[str, Recipe] = {
             assumptions=("tau-zero", "1d-field-region", "coefficient-reported"),
             tolerance=0.25,
             reference="Deal & Grove (1965)；系数 Illinois ECE444/GT8（见源码注释）",
+        ),
+        Recipe(
+            id="mos.vt.max-slope", version=1, kind="analytic",
+            description="max-slope 切线截距法提取 MOS 阈值电压（官方 extract 定义复刻）",
+            assumptions=("linear-region-vd", "max-slope-definition"),
+            reference="mos1ex01 官方文档：x-intercept of maximum slope minus |Vd|/2",
         ),
     )
 }
@@ -430,4 +488,5 @@ EXECUTORS: dict[str, Callable[..., ValueEnvelope]] = {
     "diode.ideality@1": run_diode_ideality,
     "proc.si-consumption@1": run_si_consumption,
     "proc.deal-grove@1": run_deal_grove,
+    "mos.vt.max-slope@1": run_mos_vt,
 }
