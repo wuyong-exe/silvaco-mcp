@@ -435,9 +435,16 @@ C:\sedatools\exe\silvaco.exe athena <deck.in>    # 工艺仿真（待验证）
 - **团队/服务器部署**：远程必须 SSH 隧道 + token + IP 白名单。
 - `run_deck` 执行的是 agent 生成的 deck，等同于以用户权限跑任意仿真脚本——部署文档需明确这一信任边界。
 
-### 7.6 跨求解器：显式、白名单的分段执行计划（v0.6）
+### 7.6 跨求解器：显式、白名单的分段执行计划（v0.6 / v0.6.2）
 
 启动器无法运行 `go athena` → `go atlas` 这样的跨工具 deck（§4.6.2）。为支持工艺→器件链路，采用**显式 `ExecutionPlan`**，**绝不让 `run_deck` 透明拆 deck**——跨段落还可能有 `set`/`assign` 变量、DeckBuild `$"name"` 引用、loop 上下文、内存结构状态与未落盘中间结果，静默拆分会改变语义。
+
+**交接的两类形态（v0.6.2 语料实测，275 个两段 deck）**：
+
+- **显式文件**：atlas 段自带 `mesh infile=X.str`（102/275，短形式 `mesh inf=` 亦常见）——沿用原文，无需注入。**注意**：atlas 加载 athena 结构的标准语法是 `mesh infile=`，**不是** `load infile=`（后者在语料中只用于重载 atlas 自己 `save outf=` 的中间解，且带 `master`）
+- **DeckBuild 隐式（auto-interface）**：82/275 的 atlas 段无任何加载语句——DeckBuild 把 athena 当前结构自动传入下一工具（官方 html 明说）。分段执行时该机制不存在，必须在 plan 中**声明式注入**：athena 段尾若无 `structure outfile=`/`save outf=` 则追加落盘语句，atlas 段首插入 `mesh infile=<上段产物>`。注入是 auto-interface 的显式化：每处在 plan 的 `transformations` 里记录（行号、原文、注入文本、理由），原版 deck 原文与 hash 照常入 Record
+
+跨段 DeckBuild 变量（`$"var"` 引用 extract 结果等）**仍然拒绝**——注入只能复制结构交接，不能复制变量语义。
 
 ```
 case/
@@ -605,7 +612,7 @@ probe/full 差异与探针目的
 > 端到端验证：`diodeex01` 约 5 秒跑完，产出 `.log`/`.str` 与 PNG。
 > 但"独立跑通仿真"目前**仅限单求解器 deck**（§4.6.2）；工艺→器件链路未打通。
 3. **第三步（证据链与最小垂直实验）**：统一结果来源与 `ExperimentRecord`，以一条真实曲线走通"数学原语 → 带假设的派生指标 → 解析对照"；随后让 probe、扫描、退化实验共享同一记录结构。
-4. **第四步（跨求解器垂直验证）**：以一个白名单官方案例验证 Athena→Atlas 的显式分段计划与 `.str` 交接，再逐步扩大支持范围（§7.6）。
+4. **第四步（跨求解器垂直验证，M5 进行中）**：以 mos1ex01（官方 athena→atlas 案例）验证显式分段计划、auto-interface 注入与 `.str` 交接；Id-Vg 与官方自带 log 对照，Vt 用新配方 `mos.vt.max-slope@1` 提取（§7.6）。
 5. **第五步（持续，长期价值）**：Skill 层沉淀受控退化实验序列、物理配方库、解析对照库、探针策略与物理校验，随真实失败案例迭代；按需接入 zd0818/Silvaco_MCP 做手册检索。
 6. **并行研究支线（限时、可终止）**：探索 DeckBuild 的真实批处理入口；成功则重新评估官方 extract / 原生 loop / 完整多求解器语义，失败即关闭，不阻塞主线。
 
