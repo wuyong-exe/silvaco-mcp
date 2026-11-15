@@ -57,6 +57,7 @@ runs/
 *.svg
 *.pdf
 !docs/**/*.png
+!testcases/**/*.png
 
 # DeckBuild 运行残留
 deckbuild.rc

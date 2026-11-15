@@ -130,7 +130,14 @@ src/silvaco_mcp/
   server.py                              MCP 入口
   cli.py                                 命令行
 docs/FORMAT.md                            实测格式与执行链结论
+testcases/                                手动测试案例集与测试说明（worktree 验收入口）
 ```
+
+## 测试
+
+手动测试案例放在 [testcases/](testcases/README.md)——每个案例一个文件夹
+（deck + 手动参考输出），在独立 worktree 中按其 README 的流程验收，
+审核后合并回 main。
 
 ## 许可证
 
