@@ -50,8 +50,10 @@ deck 与产物的 sha256、作业关联、派生值信封。每个派生值携�
 - **`extract` 不可用**。`extract` 由 DeckBuild 解释；直接调 `silvaco.exe atlas` 时
   被静默忽略（不产出 `results.final` / `.dat`）。`read_results` 仍能解析这些文件
   （外部 DeckBuild 产物），同时给出纯统计的 `metrics`——**它不是 extract 的替代品**。
-- **退出码不可信**。失败时启动器也返回 0；成功与否看 stdout 的
-  `finished at` / `aborted at` / `ERROR #`。
+- **退出码不可信**。失败时启动器也返回 0，判定改用输出：退出码为 0 且不含
+  任一失败签名（`** ERROR #` / `SYNTAX ERROR` / `is not a legal command` /
+  `aborted`）即成功。注意两个求解器的成功标记不对称——Atlas 会打印
+  `finished at`，**Athena 什么都不打印**，所以不能靠"有没有 `finished at`"判断。
 - **`-exit-code`、`-WV/-WVs` 在本机不可用**（会去找不存在的 `x86_64-windows`），
   版本枚举改为扫描 `lib/<app>/*`。
 - 超时默认**不杀进程**（避免脏状态），只放弃结果；需要终止请用 `cancel_job`。
