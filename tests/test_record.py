@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -128,3 +129,49 @@ def test_record_json_is_contract_pure(tmp_path: Path) -> None:
     raw = json.loads((store.path_for("demo", record.record_id)).read_text(encoding="utf-8"))
     assert raw["values"][0]["inputs"][0]["signal"] == 2
     assert raw["values"][0]["verification"] == "unverified"
+
+
+def test_nan_value_is_null_on_disk_and_nan_in_memory(tmp_path: Path) -> None:
+    """NaN 不是合法 JSON：落盘取 null，语义由 verification 承载。
+
+    配方不适用时（如刻蚀 deck 跑氧化配方）数值无意义，但 Python 的
+    ``json`` 默认会写出 ``NaN``，让 JS / jq 等严格解析器直接报错。
+    """
+    record, store, _ = _record(tmp_path)
+    record.upsert_value(ValueEnvelope(
+        name="field_oxide_expected", value=float("nan"), source="derived",
+        recipe="proc.deal-grove@1", verification="failed",
+        residuals={"r2": float("nan")},
+    ))
+    store.save(record)
+
+    text = store.path_for("demo", record.record_id).read_text(encoding="utf-8")
+    assert "NaN" not in text and "Infinity" not in text
+
+    def _reject(token: str) -> None:   # 严格解析器的行为（JS JSON.parse / jq）
+        raise ValueError(f"非法 JSON 常量: {token}")
+
+    raw = json.loads(text, parse_constant=_reject)
+    assert raw["values"][0]["value"] is None
+    assert raw["values"][0]["residuals"]["r2"] is None
+    assert raw["values"][0]["verification"] == "failed"
+
+    loaded = store.get("demo", record.record_id)
+    assert loaded is not None
+    assert math.isnan(loaded.values[0].value)
+    assert math.isnan(loaded.values[0].residuals["r2"])
+
+
+def test_create_records_simulator_version(tmp_path: Path) -> None:
+    """可复现性判定需要版本：同 deck + 同版本才期望同产物 hash。"""
+    settings = _settings(tmp_path)
+    deck = write_sample(tmp_path, "deck.in", "go athena\nquit\n")
+    store = RecordStore(settings.workspace_root)
+    record = store.create(
+        case="demo", job_id="jobV", deck_path=deck,
+        simulator_app="athena", simulator_version="5.21.2.R",
+    )
+    loaded = store.get("demo", record.record_id)
+    assert loaded is not None
+    assert loaded.simulator.app == "athena"
+    assert loaded.simulator.version == "5.21.2.R"

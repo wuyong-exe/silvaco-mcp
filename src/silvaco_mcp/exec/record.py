@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import time
 import uuid
@@ -51,6 +52,21 @@ def sha256_of(path: Path | str) -> str | None:
         for chunk in iter(lambda: source.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _json_safe(value: Any) -> Any:
+    """把 NaN/Inf 换成 ``None``：Python 能读，却不是合法 JSON。
+
+    配方不适用时的数值无意义，语义由 ``verification`` 承载（``failed``），
+    所以落盘取 ``null``，读回时还原为 NaN，内存契约不变。
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
 
 
 @dataclass
@@ -109,7 +125,7 @@ class ValueEnvelope:
             )
 
     def as_dict(self) -> dict:
-        data = asdict(self)
+        data = _json_safe(asdict(self))
         data["inputs"] = [item.as_dict() for item in self.inputs]
         return data
 
@@ -183,6 +199,13 @@ class ExperimentRecord:
 
 def _envelope_from_dict(data: dict) -> ValueEnvelope:
     inputs = data.pop("inputs", [])
+    # 落盘的 null 还原成 NaN：内存里的信封永远是数值，不是 None
+    if data.get("value") is None:
+        data["value"] = float("nan")
+    residuals = data.get("residuals") or {}
+    data["residuals"] = {
+        key: float("nan") if item is None else item for key, item in residuals.items()
+    }
     envelope = ValueEnvelope(**data)
     envelope.inputs = [InputRef(**item) for item in inputs]
     return envelope
@@ -208,6 +231,7 @@ class RecordStore:
         job_id: str,
         deck_path: Path,
         simulator_app: str,
+        simulator_version: str | None = None,
         objective: str | None = None,
         pipeline_id: str | None = None,
         created_at: float | None = None,
@@ -218,7 +242,7 @@ class RecordStore:
             job_id=job_id,
             created_at=created_at if created_at is not None else time.time(),
             deck=DeckRef(file=str(deck_path), sha256=sha256_of(deck_path)),
-            simulator=SimulatorRef(app=simulator_app),
+            simulator=SimulatorRef(app=simulator_app, version=simulator_version),
             objective=objective,
             pipeline_id=pipeline_id,
         )
@@ -232,7 +256,11 @@ class RecordStore:
         temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
         try:
             temporary.write_text(
-                json.dumps(record.as_dict(), ensure_ascii=False, indent=2),
+                # allow_nan=False：证据链要能被 JS/jq 等严格解析器消费，
+                # 任何漏网的 NaN 都在这里立刻炸掉，而不是写出非法 JSON
+                json.dumps(
+                    record.as_dict(), ensure_ascii=False, indent=2, allow_nan=False
+                ),
                 encoding="utf-8",
             )
             os.replace(temporary, path)
@@ -265,6 +293,7 @@ class RecordStore:
         job_id: str,
         deck_path: Path,
         simulator_app: str,
+        simulator_version: str | None = None,
         pipeline_id: str | None = None,
     ) -> ExperimentRecord:
         """按 job 取记录；不存在（旧案例或服务重启丢失）则补建骨架。"""
@@ -273,7 +302,8 @@ class RecordStore:
             return record
         return self.create(
             case=case, job_id=job_id, deck_path=deck_path,
-            simulator_app=simulator_app, pipeline_id=pipeline_id,
+            simulator_app=simulator_app, simulator_version=simulator_version,
+            pipeline_id=pipeline_id,
         )
 
     @staticmethod

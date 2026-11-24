@@ -9,6 +9,9 @@ from silvaco_mcp.exec.api import (
     read_results,
     run_deck,
 )
+from silvaco_mcp.exec.results import collect_results
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 def _settings(tmp_path: Path) -> Settings:
@@ -82,3 +85,16 @@ def test_read_results_missing_case(tmp_path: Path) -> None:
     payload = read_results(case="nope", settings=_settings(tmp_path))
     assert not payload["ok"]
     assert "nope" in payload["error"]
+
+
+def test_single_material_structure_notes_skip(tmp_path: Path) -> None:
+    """单材料结构（刻蚀/剥离终态常见）不静默跳过：note 说明原因，字段图照出。"""
+    case = tmp_path / "cases" / "single"
+    case.mkdir(parents=True)
+    (case / "out.str").write_bytes((FIXTURES / "minimal_str.ssf").read_bytes())
+
+    collected = collect_results(case)
+
+    assert any("材料图跳过" in note for note in collected.notes), collected.notes
+    assert not (case / "results" / "materials.png").exists()
+    assert collected.pngs, "字段图/区域图仍应产出"

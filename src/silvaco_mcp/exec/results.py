@@ -204,6 +204,12 @@ def collect_results(
                 collected.pngs.append({
                     "kind": "materials", "path": str(target), "bytes": len(data),
                 })
+        else:
+            # 单材料结构（刻蚀/剥离终态常见）：不静默跳过，让调用方能区分
+            # "策略跳过"与"出图失败"，并知道该看区域/字段图
+            collected.notes.append(
+                "材料图跳过：结构只有单一材料（区域图/字段图可见形貌）"
+            )
 
         known_fields = [
             code for code in collected.structure.field_codes

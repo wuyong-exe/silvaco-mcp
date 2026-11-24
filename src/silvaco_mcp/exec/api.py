@@ -7,6 +7,7 @@ MCP 工具与 CLI 都调用这里，保持"工具薄、模块厚"。
 
 from __future__ import annotations
 
+import re
 import shutil
 import threading
 import time
@@ -160,6 +161,12 @@ def run_deck(
         # wait 结束后刷新 job 快照，避免调用方读到提交时的旧状态
         if payload["wait"].get("state") in _TERMINAL:
             payload["job"] = payload["wait"]
+        # 版本以启动器横幅为准，写进记录（§3.7 可复现：同 deck + 同版本）
+        version = _banner_version(Path(record.stdout_path))
+        if version and experiment.simulator.version is None:
+            experiment.simulator.version = version
+            store.save(experiment)
+            payload["record"] = experiment.as_dict()
     return payload
 
 
@@ -277,6 +284,12 @@ def run_pipeline(
         runner.submit(job, [str(install.launcher), section.simulator, "deck.in"])
         final = _wait_for(registry, job, wait_timeout_s)
         stage_state = final.get("state")
+
+        # 段落记录也要写下实际求解器版本（可复现性判定需要它，§3.7）
+        version = _banner_version(Path(job.stdout_path))
+        if version and experiment.simulator.version is None:
+            experiment.simulator.version = version
+            store.save(experiment)
 
         handoff_note = None
         if stage_state == "done" and handoff_file:
@@ -445,6 +458,14 @@ def read_results(
     deck_file = Path(experiment.deck.file)
     if deck_file.is_file():
         deck_text = deck_file.read_text(encoding="latin-1", errors="replace")
+
+    # 求解器版本以产物文件头为准：探测得到的"默认版本"未必是实际跑的那个，
+    # 只有产物自己写的版本才是这条记录的事实（§3.7 可复现：同 deck + 同版本）
+    if experiment.simulator.version is None:
+        version = _artifact_version(collected, stdout_path)
+        if version:
+            experiment.simulator.version = version
+
     envelopes = compute_values(
         collected.curves,
         collected.structure,
@@ -492,13 +513,43 @@ def read_results(
         "job": job_payload,
         "record": {
             "record_id": experiment.record_id,
+            "job_id": experiment.job_id,
             "deck": experiment.deck.__dict__,
+            "simulator": experiment.simulator.__dict__,
             "artifacts": [a.__dict__ for a in experiment.artifacts],
         },
         "values": [v.as_dict() for v in experiment.values],
     }
     payload.update(summarize(collected, case_dir))
     return payload
+
+
+_BANNER_VERSION = re.compile(
+    r"^\s*Version:\s*\S+\s+(?P<version>\S+)", re.MULTILINE | re.IGNORECASE
+)
+
+
+def _banner_version(stdout_path: Path | None) -> str | None:
+    """从启动器横幅读求解器版本：``Version: athena 5.21.2 (aka 5.22.3.R)``。
+
+    这是"实际跑的是哪个版本"的现场证据——安装目录里可能并存多个版本，
+    探测得到的默认版本未必等于启动器真正加载的那个。只读文件头 8 KiB。
+    """
+    if stdout_path is None or not Path(stdout_path).is_file():
+        return None
+    with open(stdout_path, encoding="latin-1", errors="replace") as handle:
+        head = handle.read(8192)
+    match = _BANNER_VERSION.search(head)
+    return match.group("version") if match else None
+
+
+def _artifact_version(collected, stdout_path: Path | None = None) -> str | None:
+    """产物文件头里记录的求解器版本；没有就诚实返回 None。"""
+    for artifact in (collected.structure, collected.curves):
+        version = getattr(getattr(artifact, "meta", None), "version", None)
+        if version:
+            return str(version)
+    return _banner_version(stdout_path)
 
 
 def _newest(directory: Path, pattern: str) -> Path | None:
