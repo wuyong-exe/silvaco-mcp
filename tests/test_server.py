@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
+from silvaco_mcp import __version__
 from silvaco_mcp.server import mcp
 
 EXPECTED_TOOLS = {
@@ -12,6 +13,12 @@ EXPECTED_TOOLS = {
     "cancel_job",
     "read_results",
 }
+
+
+def test_server_reports_package_version() -> None:
+    """握手里的 serverInfo.version 必须是本服务版本，而不是 mcp SDK 版本。"""
+    options = mcp._mcp_server.create_initialization_options()
+    assert options.server_version == __version__
 
 
 def test_expected_tools_are_registered() -> None:

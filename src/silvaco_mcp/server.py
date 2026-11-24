@@ -14,6 +14,7 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
+from . import __version__
 from .config import load_settings
 from .exec.api import (
     cancel_job as _cancel_job,
@@ -33,6 +34,10 @@ mcp = FastMCP(
         "run_deck 会以当前用户权限执行你提供的 deck，请确保内容可信。"
     ),
 )
+
+# mcp 1.27.2 的 FastMCP 没有 version 参数，未设置时握手回落到 SDK 自己的
+# 版本号（1.27.2），调用方会把 SDK 版本误当成服务版本。这里显式对齐包版本。
+mcp._mcp_server.version = __version__
 
 
 @mcp.tool()
