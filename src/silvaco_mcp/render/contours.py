@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import matplotlib as mpl
 import numpy as np
 from matplotlib.collections import LineCollection, PolyCollection
-from matplotlib.colors import LogNorm, Normalize, SymLogNorm
+from matplotlib.colors import (
+    BoundaryNorm,
+    ListedColormap,
+    LogNorm,
+    Normalize,
+    SymLogNorm,
+)
 from matplotlib.patches import Patch
 from matplotlib.tri import Triangulation
 
@@ -14,6 +21,9 @@ from .style import colormap, new_figure, style, to_png
 
 #: Atlas 材料号中电极材料的约定值（实测 r 记录：r 2 91 / r 3 91）
 ELECTRODE_MATERIAL = 91
+
+#: 分类字段：值是编号而非物理量，连续色标会插值出无意义的渐变
+CATEGORICAL_CODES = frozenset({513})
 
 #: SSF 区域材料标识 → 名称/配色。编号沿用 TonyPlotPy 的
 #: material_renderer（MIT，见 NOTICE）；Atlas 侧 3=Silicon、91=Electrode
@@ -45,11 +55,16 @@ def render_field(
     dpi: int = 150,
     show_outline: bool = True,
     show_electrodes: bool = True,
+    categorical: bool | None = None,
 ) -> bytes:
     """渲染单个字段，返回 PNG 字节。
 
     ``scale`` 为 ``None`` 时自动选择：有负值用 ``symlog``（净掺杂的
     N/P 双极性需要），否则用 ``linear``。
+
+    ``categorical``（默认按码判断，513 区域索引为真）走离散色标：
+    区域编号是分类量，连续色标会把 1..5 插值成渐变，还会把无区域节点的
+    哨兵值（实测 −1022）带进色标刻度。
     """
     values = structure.field(code)
     spec = describe_structure_code(code)
@@ -59,10 +74,29 @@ def render_field(
         raise ValueError(f"字段 {code} 全部为非有限值，无法出图")
 
     finite_values = values[finite]
-    if scale is None:
-        scale = "symlog" if float(finite_values.min()) < 0 else "linear"
+    if categorical is None:
+        categorical = code in CATEGORICAL_CODES
 
-    norm, vmin, vmax = _build_norm(finite_values, scale, percentiles)
+    ticks: list[int] | None = None
+    tick_labels: list[str] | None = None
+    if categorical:
+        # 只统计真正参与三角网的节点：无区域哨兵常伴随"无三角形"的空洞，
+        # 它们不会被画出来，就不该占一个色标条目
+        used_nodes = np.unique(structure.triangles)
+        usable = finite.copy()
+        usable[~np.isin(np.arange(values.size), used_nodes)] = False
+        boundaries, fill, cmap_obj, norm, ticks, tick_labels = _categorical_scale(
+            structure, values[usable]
+        )
+        level_values: int | np.ndarray = boundaries
+        normalized = np.where(finite, values, fill)
+    else:
+        if scale is None:
+            scale = "symlog" if float(finite_values.min()) < 0 else "linear"
+        norm, vmin, vmax = _build_norm(finite_values, scale, percentiles)
+        level_values = _levels(vmin, vmax, levels, scale)
+        cmap_obj = colormap(cmap)
+        normalized = np.where(finite, values, 0.0)
 
     xy = structure.xy
     triangulation = Triangulation(xy[:, 0], xy[:, 1], structure.triangles)
@@ -72,9 +106,9 @@ def render_field(
         axes = figure.add_subplot(1, 1, 1)
         contour = axes.tricontourf(
             triangulation,
-            np.where(finite, values, 0.0),
-            levels=_levels(vmin, vmax, levels, scale),
-            cmap=colormap(cmap),
+            normalized,
+            levels=level_values,
+            cmap=cmap_obj,
             norm=norm,
         )
         if show_outline:
@@ -93,10 +127,55 @@ def render_field(
         # 与 TonyPlot 一致：y 按深度向下绘制（见 render_materials 中的说明）
         axes.invert_yaxis()
         bar = figure.colorbar(contour, ax=axes, fraction=0.046, pad=0.03)
-        if spec.unit:
+        if ticks is not None:
+            # 分类字段：色标只标真实出现的编号，附区域/材料名
+            bar.set_ticks(ticks)
+            bar.set_ticklabels(tick_labels or [str(tick) for tick in ticks])
+        elif spec.unit:
             bar.set_label(spec.unit)
         figure.tight_layout(pad=0.5)
         return to_png(figure, dpi)
+
+
+def _categorical_scale(
+    structure: Structure,
+    values: np.ndarray,
+) -> tuple[np.ndarray, int, ListedColormap, BoundaryNorm, list[int], list[str]]:
+    """分类字段的离散色标：真实区域号各一色，非区域哨兵统一浅灰。
+
+    返回 ``(边界, 填充值, 色表, 归一化, 刻度值, 刻度标签)``。
+    """
+    present = sorted({int(value) for value in np.unique(values) if np.isfinite(value)})
+    if not present:
+        raise ValueError("字段没有可用取值，无法绘制分类图")
+
+    regions = set(structure.region_materials)
+    palette = mpl.colormaps["tab10"]
+    colors: list = []
+    labels: list[str] = []
+    cursor = 0
+    for value in present:                 # 边界必须递增，故按数值排序
+        if value in regions:
+            colors.append(palette(cursor % palette.N))
+            cursor += 1
+            material = structure.region_materials.get(value, -1)
+            name = MATERIAL_TABLE.get(material, (f"Material {material}", "#cbd5e1"))[0]
+            labels.append(f"R{value} {name}")
+        else:
+            colors.append("#d9d9d9")      # 无区域节点（实测哨兵 −1022）
+            labels.append(f"no region ({value})")
+
+    middle = [(low + high) / 2.0 for low, high in zip(present, present[1:])]
+    boundaries = np.array([present[0] - 0.5, *middle, present[-1] + 0.5], dtype=float)
+
+    return (
+        boundaries,
+        present[0],
+        ListedColormap(colors),
+        BoundaryNorm(boundaries, len(colors)),
+        present,
+        labels,
+    )
 
 
 def _build_norm(

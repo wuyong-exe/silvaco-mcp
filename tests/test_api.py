@@ -4,12 +4,14 @@ from pathlib import Path
 
 from silvaco_mcp.config import Settings
 from silvaco_mcp.exec.api import (
+    _stage_inputs,
     cancel_job,
     get_job_status,
     read_results,
     run_deck,
 )
-from silvaco_mcp.exec.results import collect_results
+from silvaco_mcp.exec.results import collect_results, compute_values, summarize
+from silvaco_mcp.structure import read_structure
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -98,3 +100,63 @@ def test_single_material_structure_notes_skip(tmp_path: Path) -> None:
     assert any("材料图跳过" in note for note in collected.notes), collected.notes
     assert not (case / "results" / "materials.png").exists()
     assert collected.pngs, "字段图/区域图仍应产出"
+
+
+def test_structure_selection_by_name(tmp_path: Path) -> None:
+    """一个 deck 写多个 .str 时按名字取样，不默默只读最新那个。"""
+    case = tmp_path / "cases" / "multi"
+    case.mkdir(parents=True)
+    source = (FIXTURES / "minimal_str.ssf").read_bytes()
+    for name in ("marker_a.str", "marker_b.str"):
+        (case / name).write_bytes(source)
+
+    picked = collect_results(case, structure_name="marker_a.str", render=False)
+    assert picked.structure is not None
+    assert picked.structure.source.name == "marker_a.str"
+
+    missing = collect_results(case, structure_name="absent.str", render=False)
+    assert missing.structure is None
+    assert any("absent.str" in note for note in missing.notes), missing.notes
+
+    summary = summarize(picked, case)
+    assert summary["available"][".str"] == ["marker_a.str", "marker_b.str"]
+
+
+def test_oxidation_recipes_skipped_for_etch_deck() -> None:
+    """刻蚀 deck 不注册氧化类配方：不适用不该伪装成 failed。"""
+    structure = read_structure(FIXTURES / "minimal_str.ssf")
+    notes: list[str] = []
+    envelopes = compute_values(
+        None, structure,
+        deck_text="go athena\nrate.etch machine=wet silicon wet.etch isotropic=0.3 u.m\n"
+                  "etch machine=wet time=1 minutes\n",
+        notes=notes,
+    )
+    assert envelopes == []
+    assert any("氧化类配方跳过" in note for note in notes), notes
+
+
+def test_oxidation_recipes_registered_for_oxidation_deck() -> None:
+    structure = read_structure(FIXTURES / "minimal_str.ssf")
+    envelopes = compute_values(
+        None, structure, deck_text="go athena\noxidize time=30 temp=1000\n"
+    )
+    assert any(e.name == "si_consumption_ratio" for e in envelopes), [e.name for e in envelopes]
+
+
+def test_stage_inputs_copies_referenced_files(tmp_path: Path) -> None:
+    """deck 引用的同目录输入文件随 deck 进案例工作区（不改 deck）。"""
+    source_dir = tmp_path / "src"
+    target_dir = tmp_path / "case"
+    source_dir.mkdir()
+    target_dir.mkdir()
+    deck = source_dir / "d.in"
+    text = "go athena\ninit infile=mask.str\nquit\n"
+    deck.write_text(text, encoding="latin-1")
+    (source_dir / "mask.str").write_text("structure", encoding="latin-1")
+
+    staged = _stage_inputs(deck, target_dir, text)
+
+    assert staged == ["mask.str"]
+    assert (target_dir / "mask.str").read_text(encoding="latin-1") == "structure"
+    assert _stage_inputs(deck, target_dir, text) == [], "已存在不覆盖、不重复"

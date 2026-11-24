@@ -17,7 +17,13 @@ from pathlib import Path
 from ..config import Settings, load_settings
 from ..metrics import recipes as recipe_mod
 from . import pipeline as pipeline_mod
-from .check import SUPPORTED_SIMULATORS, check_deck, first_go_target, go_targets
+from .check import (
+    SUPPORTED_SIMULATORS,
+    check_deck,
+    first_go_target,
+    go_targets,
+    referenced_inputs,
+)
 from .detect import detect_silvaco, read_resources, resolve_concurrency
 from .jobs import JobRecord, JobRegistry
 from .record import InputRef, RecordStore, refresh_artifacts, sha256_of
@@ -121,6 +127,10 @@ def run_deck(
     elif source.resolve() != deck_file.resolve():
         deck_file.write_bytes(source.read_bytes())
 
+    # deck 引用的输入文件（init/mesh infile=）随 deck 一起进案例工作区：
+    # 不改 deck 一个字（原则 13），只是补齐它运行所需的文件
+    staged = _stage_inputs(source, workspace.root, text)
+
     report = check_deck(deck_file)
     if strict and not report.ok:
         return {
@@ -154,6 +164,7 @@ def run_deck(
         "case": case_name,
         "check": report.as_dict(),
         "record": experiment.as_dict(),
+        "staged_inputs": staged,
         "concurrency": {"effective": runner.max_concurrency, "reason": concurrency_reason},
     }
     if wait:
@@ -389,6 +400,8 @@ def read_results(
     x_code: int | None = None,
     y_codes: list[int] | None = None,
     field_code: int | None = None,
+    structure: str | None = None,
+    log: str | None = None,
     render: bool = True,
     recipe_id: str | None = None,
     vd: float | None = None,
@@ -435,6 +448,8 @@ def read_results(
         x_code=x_code,
         y_codes=tuple(y_codes) if y_codes else None,
         field_code=field_code,
+        structure_name=structure,
+        log_name=log,
         render=render,
     )
 
@@ -475,6 +490,7 @@ def read_results(
         structure_sha256=(sha256_of(collected.structure.source)
                           if collected.structure else None),
         deck_sha256=sha256_of(deck_file),
+        notes=collected.notes,
     )
     for envelope in envelopes:
         experiment.upsert_value(envelope)
@@ -541,6 +557,26 @@ def _banner_version(stdout_path: Path | None) -> str | None:
         head = handle.read(8192)
     match = _BANNER_VERSION.search(head)
     return match.group("version") if match else None
+
+
+def _stage_inputs(source: Path | None, target_dir: Path, text: str) -> list[str]:
+    """把 deck 同目录下被 ``infile=`` 引用的文件拷进案例工作区。
+
+    deck 即规范：不改 deck 一个字，只补齐它运行所需的输入文件。只处理
+    纯文件名——带路径或 DeckBuild 变量（``$"…"``）的形式不猜。
+    """
+    if source is None:
+        return []
+    staged: list[str] = []
+    for _, name in referenced_inputs(text):
+        if any(token in name for token in ("/", "\\", "$")):
+            continue
+        candidate = source.parent / name
+        target = target_dir / name
+        if candidate.is_file() and not target.exists():
+            shutil.copyfile(candidate, target)
+            staged.append(name)
+    return staged
 
 
 def _artifact_version(collected, stdout_path: Path | None = None) -> str | None:

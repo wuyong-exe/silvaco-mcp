@@ -46,6 +46,26 @@ def test_render_field_missing_code(fixtures: Path) -> None:
         render_field(structure, 211)
 
 
+def test_region_index_renders_categorically(fixtures: Path) -> None:
+    """513 是分类量：离散色标，不把编号插值成渐变。"""
+    from silvaco_mcp.render.contours import _categorical_scale
+
+    structure = read_structure(fixtures / "minimal_str.ssf")
+    data = render_field(structure, 513)
+    assert data.startswith(PNG_MAGIC)
+
+    class _Regions:
+        region_materials = {1: 3, 2: 1}
+
+    boundaries, fill, cmap, norm, ticks, labels = _categorical_scale(
+        _Regions(), np.array([1.0, 2.0, -1022.0])
+    )
+    assert ticks == [-1022, 1, 2]
+    assert labels == ["no region (-1022)", "R1 Silicon", "R2 SiO2"]
+    assert np.all(np.diff(boundaries) > 0), "等值线层级必须递增"
+    assert len(cmap.colors) == 3
+
+
 def test_render_materials_produces_png(fixtures: Path) -> None:
     structure = read_structure(fixtures / "minimal_str.ssf")
     data = render_materials(structure)

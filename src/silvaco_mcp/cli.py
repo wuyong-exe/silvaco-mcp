@@ -96,6 +96,10 @@ def build_parser() -> argparse.ArgumentParser:
     results.add_argument("--x", type=int, default=None)
     results.add_argument("--y", type=int, action="append", default=None)
     results.add_argument("--field", type=int, default=None)
+    results.add_argument("--structure", default=None,
+                         help="按文件名选 .str（多结构 deck 用；默认取最新）")
+    results.add_argument("--log", default=None,
+                         help="按文件名选 .log（默认取最新）")
     results.add_argument("--no-render", action="store_true")
     results.add_argument("--recipe", default=None,
                          help="对指定信号运行配方（如 mos.vt.max-slope@1）")
@@ -485,6 +489,8 @@ def _results(args: argparse.Namespace) -> int:
         x_code=args.x,
         y_codes=args.y,
         field_code=args.field,
+        structure=args.structure,
+        log=args.log,
         render=not args.no_render,
         recipe_id=args.recipe,
         vd=args.vd,

@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 from ..errors import SilvacoError
 from ..fields import STRUCTURE_FIELDS
 from ..log import read_curves
@@ -17,6 +19,7 @@ from ..metrics import recipes as recipe_mod
 from ..models import CurveSet, Structure
 from ..render import render_curves, render_field, render_materials
 from ..structure import read_structure
+from .check import parse_statements
 from .extract import ExtractResult, read_extract
 from .record import ExperimentRecord, InputRef, RecordStore, ValueEnvelope, sha256_of
 from .workspace import CaseWorkspace
@@ -36,10 +39,22 @@ class Collected:
     notes: list[str] = field(default_factory=list)
 
 
-def _newest(directory: Path, pattern: str) -> Path | None:
-    # rglob：分段执行的产物在 stages/<nn>-<sim>/ 子目录里
-    files = sorted(directory.rglob(pattern), key=lambda p: p.stat().st_mtime)
-    return files[-1] if files else None
+def _select(
+    case_dir: Path, pattern: str, requested: str | None
+) -> tuple[Path | None, str | None]:
+    """按名称选产物；未指名时取最新。返回 ``(路径, 问题说明)``。
+
+    一个 deck 可以写出多个 ``.str``/``.log``（如"湿法段 + 干法段"合并 deck），
+    只读"最新的那个"会让另一个结果无法取回，所以给出显式选择入口。
+    """
+    candidates = sorted(case_dir.rglob(pattern), key=lambda p: p.stat().st_mtime)
+    if requested:
+        matches = [path for path in candidates if path.name == requested]
+        if matches:
+            return matches[-1], None
+        available = ", ".join(path.name for path in candidates) or "无"
+        return None, f"指定的 {pattern} 文件 {requested} 不存在；可用: {available}"
+    return (candidates[-1] if candidates else None), None
 
 
 def default_xy(curve_set: CurveSet) -> tuple[int, tuple[int, ...]]:
@@ -53,9 +68,26 @@ def default_xy(curve_set: CurveSet) -> tuple[int, tuple[int, ...]]:
 
 
 def default_field(structure: Structure) -> int:
+    """挑一个信息量最大的字段。
+
+    优先常用物理量（掺杂），其次"确实有变化"的已收录码，最后退回区域
+    索引（513，分类色标）——工艺终态结构常常只剩形状可看，此时形貌本身
+    就是结果。全常数场量（如全 0 的码）画出来是一张纯色图，没有信息。
+    """
+    known = [
+        code for code in structure.field_codes
+        if code in STRUCTURE_FIELDS and code != 513
+    ]
     for code in _DEFAULT_FIELDS:
-        if structure.has(code):
+        if code in known:
             return code
+    for code in known:
+        values = structure.field(code)
+        finite = values[np.isfinite(values)]
+        if finite.size and float(finite.max()) != float(finite.min()):
+            return code
+    if 513 in structure.field_codes:
+        return 513
     return structure.field_codes[0]
 
 
@@ -89,6 +121,16 @@ def curve_metrics(curve_set: CurveSet) -> list[dict]:
     return metrics
 
 
+def _has_oxidation(deck_text: str | None) -> bool:
+    """deck 里是否有氧化/扩散类步骤（缩写 ``diffus`` / ``oxid`` 都算）。"""
+    if not deck_text:
+        return False
+    statements, _ = parse_statements(deck_text)
+    return any(
+        statement.keyword.startswith(("diffus", "oxid")) for statement in statements
+    )
+
+
 def compute_values(
     curves: CurveSet | None,
     structure: Structure | None,
@@ -98,11 +140,17 @@ def compute_values(
     curve_sha256: str | None = None,
     structure_sha256: str | None = None,
     deck_sha256: str | None = None,
+    notes: list[str] | None = None,
 ) -> list[ValueEnvelope]:
     """对可用数据运行已注册配方，返回结果信封。
 
-    输入缺失或适用性检查不通过时，对应配方返回 ``verification=failed``
-    的信封（带原因），不影响其它配方。
+    输入缺失时对应配方返回 ``verification=failed`` 的信封（带原因），
+    不影响其它配方。
+
+    **不适用就不注册**：氧化类配方（消耗比、Deal-Grove）在刻蚀/注入等
+    没有 ``diffuse``/``oxidize`` 的 deck 上必然失败，注册它们只会给每次
+    正常读取带上两条 ``failed`` 噪音——按"适用性判定"跳过并在 ``notes``
+    里说明原因，语义上比"失败"准确。
     """
     envelopes: list[ValueEnvelope] = []
 
@@ -124,14 +172,20 @@ def compute_values(
 
     if structure is not None:
         str_ref = InputRef(file=str(structure.source), sha256=structure_sha256 or "")
-        envelopes.append(recipe_mod.run_si_consumption(structure, [str_ref]))
-        if deck_text:
-            envelopes.append(recipe_mod.run_deal_grove(
-                structure, [str_ref],
-                deck_text=deck_text,
-                deck_path=deck_path,
-                deck_sha256=deck_sha256,
-            ))
+        if _has_oxidation(deck_text):
+            envelopes.append(recipe_mod.run_si_consumption(structure, [str_ref]))
+            if deck_text:
+                envelopes.append(recipe_mod.run_deal_grove(
+                    structure, [str_ref],
+                    deck_text=deck_text,
+                    deck_path=deck_path,
+                    deck_sha256=deck_sha256,
+                ))
+        elif notes is not None:
+            notes.append(
+                "氧化类配方跳过：deck 中没有 diffuse/oxidize 语句"
+                "（si-consumption / deal-grove 不适用，不是失败）"
+            )
 
     return envelopes
 
@@ -144,6 +198,8 @@ def collect_results(
     x_code: int | None = None,
     y_codes: tuple[int, ...] | None = None,
     field_code: int | None = None,
+    structure_name: str | None = None,
+    log_name: str | None = None,
     render: bool = True,
     dpi: int = 150,
 ) -> Collected:
@@ -152,22 +208,26 @@ def collect_results(
         case_dir, deck_path=deck_path, stdout_path=stdout_path
     ))
 
-    log_path = _newest(case_dir, "*.log")
+    log_path, log_issue = _select(case_dir, "*.log", log_name)
+    if log_issue:
+        collected.notes.append(log_issue)
     if log_path is not None:
         try:
             collected.curves = read_curves(log_path)
         except SilvacoError as error:
             collected.notes.append(f"曲线读取失败: {error}")
-    else:
+    elif not log_issue:
         collected.notes.append("未找到 .log 曲线文件")
 
-    str_path = _newest(case_dir, "*.str")
+    str_path, str_issue = _select(case_dir, "*.str", structure_name)
+    if str_issue:
+        collected.notes.append(str_issue)
     if str_path is not None:
         try:
             collected.structure = read_structure(str_path)
         except SilvacoError as error:
             collected.notes.append(f"结构读取失败: {error}")
-    else:
+    elif not str_issue:
         collected.notes.append("未找到 .str 结构文件")
 
     if not render:
@@ -211,14 +271,14 @@ def collect_results(
                 "材料图跳过：结构只有单一材料（区域图/字段图可见形貌）"
             )
 
-        known_fields = [
-            code for code in collected.structure.field_codes
-            if code in STRUCTURE_FIELDS and code != 513
-        ]
-        if known_fields:
+        if collected.structure.field_codes:
             chosen_field = (
                 field_code if field_code is not None else default_field(collected.structure)
             )
+            if chosen_field == 513:
+                collected.notes.append(
+                    "未发现可用的物理场量，改绘区域索引（分类色标）"
+                )
             try:
                 data = render_field(collected.structure, chosen_field, dpi=dpi)
             except (ValueError, SilvacoError) as error:
@@ -231,12 +291,22 @@ def collect_results(
                     "code": chosen_field,
                 })
         else:
-            collected.notes.append(
-                "未发现已收录的场量码（Athena 场量编号与 Atlas 不同，码表待补充），"
-                "仅输出材料结构图"
-            )
+            collected.notes.append("结构里没有任何场量，无法出云图")
 
     return collected
+
+
+def _relative_names(case_dir: Path, pattern: str) -> list[str]:
+    """案例目录（含 stages/ 子目录）内的候选文件名，按路径排序。"""
+    if not case_dir.is_dir():
+        return []
+    names = []
+    for path in sorted(case_dir.rglob(pattern)):
+        try:
+            names.append(str(path.relative_to(case_dir)))
+        except ValueError:      # pragma: no cover - rglob 结果必在目录内
+            names.append(path.name)
+    return names
 
 
 def summarize(collected: Collected, case_dir: Path) -> dict:
@@ -245,6 +315,11 @@ def summarize(collected: Collected, case_dir: Path) -> dict:
         "extract": collected.extract.as_dict(),
         "pngs": collected.pngs,
         "notes": collected.notes,
+        # 案例里的全部候选产物：多结构/多曲线 deck 需要调用方显式指名读取
+        "available": {
+            ".str": _relative_names(case_dir, "*.str"),
+            ".log": _relative_names(case_dir, "*.log"),
+        },
     }
     if collected.curves is not None:
         payload["curves"] = {

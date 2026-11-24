@@ -100,6 +100,28 @@ def test_first_go_target() -> None:
     assert first_go_target("mesh\n") is None
 
 
+def test_missing_input_file_is_warned(tmp_path: Path) -> None:
+    """deck 引用的输入文件不在同目录：运行时会变成难回溯的 cannot open file。"""
+    text = "go athena\ninit infile=mask.str\nquit\n"
+    path = write_sample(tmp_path, "etch.in", text)
+
+    report = check_deck(path)
+    missing = [i for i in report.warnings if i.code == "missing-input"]
+    assert missing and "mask.str" in missing[0].message
+    assert report.ok, "缺失输入文件是 warning，不该升级成 error"
+
+    write_sample(tmp_path, "mask.str", "dummy")
+    assert not [
+        i for i in check_deck(path).warnings if i.code == "missing-input"
+    ]
+
+
+def test_variable_infile_is_not_guessed(tmp_path: Path) -> None:
+    text = 'go athena\ninit infile=$"STRUCT"\nquit\n'
+    report = check_deck(write_sample(tmp_path, "var.in", text))
+    assert not [i for i in report.warnings if i.code == "missing-input"]
+
+
 @pytest.mark.corpus
 def test_real_example_deck_is_clean() -> None:
     path = Path(r"C:\sedatools\examples\deckbuild\4.2.5.R\diode\diodeex01\diodeex01.in")

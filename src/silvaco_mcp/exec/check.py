@@ -25,6 +25,28 @@ _MESH_KEYWORDS = frozenset(
      "base.mesh", "constr.mesh"}
 )
 
+#: 可能带 ``infile=`` 的语句（加载结构/网格/初始结构）
+_INFILE_KEYWORDS = frozenset({"init", "mesh", "structure", "regrid"})
+_INFILE = re.compile(r"\binfile\s*=\s*(\"[^\"]+\"|'[^']+'|\S+)", re.IGNORECASE)
+
+
+def referenced_inputs(text: str) -> list[tuple[int, str]]:
+    """deck 引用的外部输入文件：``(行号, 文件名)``。
+
+    这些文件不会随 deck 自动出现在案例工作区里——``run_deck`` 只拷贝 deck
+    本身，所以既要在检查阶段提示，也要在提交阶段装配（见 ``exec.api``）。
+    """
+    statements, _ = parse_statements(text)
+    found: list[tuple[int, str]] = []
+    for statement in statements:
+        if statement.keyword not in _INFILE_KEYWORDS:
+            continue
+        for match in _INFILE.finditer(statement.text):
+            name = match.group(1).strip("\"'")
+            if name:
+                found.append((statement.line, name))
+    return found
+
 
 @dataclass(frozen=True)
 class Issue:
@@ -211,6 +233,19 @@ def check_deck(path: Path | str) -> DeckReport:
                       "需 DeckBuild 或人工拆分",
                       go_statements[0].line)
             )
+
+    # 外部输入文件（init/mesh infile=）不在 deck 同目录：run_deck 只拷 deck
+    # 本身，缺文件到了求解器里只是一行 "cannot open file"，回溯成本很高
+    for line, name in referenced_inputs(text):
+        if name.startswith("$") or "/" in name or "\\" in name:
+            continue        # 变量或显式路径：不猜
+        if not (source.parent / name).is_file():
+            issues.append(Issue(
+                "warning", "missing-input",
+                f"引用的输入文件 {name} 不在 deck 同目录；运行时需先放入"
+                "案例工作区（run_deck 会自动装配同目录下的文件）",
+                line,
+            ))
 
     # 以下顺序规则只对 Atlas 有意义：Athena 工艺 deck 没有 mesh/solve 是正常的
     if simulator == "atlas":
