@@ -66,10 +66,10 @@ def test_boundaries_match_manual_tonyplot(benchmark: dict) -> None:
         for key, value in expected.items():
             if key == "SiO2_top":
                 actual = by_material["SiO2"]["y_top"]
-            elif key == "Nitride_top":
-                actual = by_material["Nitride"]["y_top"]
-            elif key == "Nitride_bottom":
-                actual = by_material["Nitride"]["y_bottom"]
+            elif key == "Si3N4_top":
+                actual = by_material["Si3N4"]["y_top"]
+            elif key == "Si3N4_bottom":
+                actual = by_material["Si3N4"]["y_bottom"]
             elif key == "Si_SiO2_interface":
                 actual = by_material["Silicon"]["y_top"]
             else:

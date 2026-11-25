@@ -26,13 +26,13 @@
       "Si_SiO2_interface": 0.207
     },
     "0.5": {
-      "Nitride_top": -0.137,
-      "Nitride_bottom": -0.035,
+      "Si3N4_top": -0.137,
+      "Si3N4_bottom": -0.035,
       "Si_SiO2_interface": 0.012
     },
     "0.9": {
-      "Nitride_top": -0.12,
-      "Nitride_bottom": -0.02,
+      "Si3N4_top": -0.12,
+      "Si3N4_bottom": -0.02,
       "Si_SiO2_interface": 0.001
     }
   },

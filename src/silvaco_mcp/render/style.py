@@ -56,11 +56,83 @@ TONYPLOT_COLORS = (
 _CMAPS: dict[str, object] = {}
 
 
+#: TonyPlot 画布实测参数（07keshi 手动截图，800×600 px）
+#: - 画布 8×6 in @ 100 dpi，外围灰底 #D8D8D8，绘图区白底黑框
+#: - 绘图区 bbox (128,60)-(719,527) → 绝对位置直给，不用 tight_layout
+#: - 刻度朝外，主/次刻度约 5/3 px；字号 8/7 pt 量级
+TONYPLOT_FIGSIZE = (8.0, 6.0)
+TONYPLOT_DPI = 100
+TONYPLOT_BACKGROUND = "#d8d8d8"
+TONYPLOT_AXES_RECT = (0.160, 0.1217, 0.7388, 0.7783)
+TONYPLOT_AXES_RECT_CBAR = (0.160, 0.1217, 0.6550, 0.7783)
+TONYPLOT_CBAR_RECT = (0.8450, 0.1217, 0.0200, 0.7783)
+TONYPLOT_RC: dict[str, object] = {
+    "font.size": 7.5,
+    "axes.labelsize": 8,
+    "axes.titlesize": 8,
+    "xtick.labelsize": 7,
+    "ytick.labelsize": 7,
+    "legend.fontsize": 7,
+    "legend.title_fontsize": 7.5,
+    "axes.linewidth": 0.8,
+    "xtick.direction": "out",
+    "ytick.direction": "out",
+    "xtick.major.size": 5,
+    "ytick.major.size": 5,
+    "xtick.minor.size": 3,
+    "ytick.minor.size": 3,
+    "xtick.major.width": 0.8,
+    "ytick.major.width": 0.8,
+    "xtick.minor.width": 0.6,
+    "ytick.minor.width": 0.6,
+}
+
+
 @contextmanager
 def style() -> Iterator[None]:
     """在局部上下文中应用排版风格，退出即恢复。"""
     with mpl.rc_context(BASE_RC):
         yield
+
+
+@contextmanager
+def tonyplot_style() -> Iterator[None]:
+    """TonyPlot 复刻风格的 rc 上下文（字号/刻度方向按 800×600@100dpi 反推）。"""
+    with mpl.rc_context({**BASE_RC, **TONYPLOT_RC}):
+        yield
+
+
+def new_tonyplot_axes(*, colorbar: bool = False, dpi: int = TONYPLOT_DPI):
+    """建一张 TonyPlot 版式的画布，返回 ``(figure, axes, cbar_axes|None)``。
+
+    绘图区用绝对位置而不是 ``tight_layout``：参考图的留白比例是固定的，
+    让布局算法重新分配就复刻不出来。
+    """
+    figure = Figure(figsize=TONYPLOT_FIGSIZE, dpi=dpi)
+    figure.patch.set_facecolor(TONYPLOT_BACKGROUND)
+    rect = TONYPLOT_AXES_RECT_CBAR if colorbar else TONYPLOT_AXES_RECT
+    axes = figure.add_axes(rect, facecolor="white")
+    cbar_axes = figure.add_axes(TONYPLOT_CBAR_RECT) if colorbar else None
+    from matplotlib.ticker import AutoMinorLocator, FormatStrFormatter, MaxNLocator
+
+    # 参考图实测：x 主刻度 0.2（2 µm 量程 10 格）、y 主刻度 1.0（4.3 µm 量程 4 格）
+    axes.xaxis.set_major_locator(MaxNLocator(nbins=10, steps=[1, 2, 2.5, 5, 10]))
+    axes.yaxis.set_major_locator(MaxNLocator(nbins=5, steps=[1, 2, 2.5, 5, 10]))
+    for axis in (axes.xaxis, axes.yaxis):
+        axis.set_minor_locator(AutoMinorLocator(4))
+        axis.set_major_formatter(FormatStrFormatter("%g"))
+    return figure, axes, cbar_axes
+
+
+def plot_title(figure, tool: str | None, source_name: str | None) -> None:
+    """两行标题：工具名 + ``Data from <文件>``（与 TonyPlot 一致，出处可追溯）。"""
+    if tool:
+        figure.text(0.5, 0.953, tool, ha="center", va="center", fontsize=8)
+    if source_name:
+        figure.text(
+            0.5, 0.913, f"Data from {source_name}", ha="center", va="center",
+            fontsize=7.5,
+        )
 
 
 def colormap(name: str = "tonyplot"):
@@ -81,14 +153,18 @@ def new_figure(width_in: float, height_in: float, dpi: int) -> Figure:
     return figure
 
 
-def to_png(figure: Figure, dpi: int) -> bytes:
+def to_png(figure: Figure, dpi: int, *, facecolor=None) -> bytes:
     """把 Figure 渲染为 PNG 字节。
 
     不使用 ``pyplot.savefig``，避免依赖全局 figure 管理器。
+    背景色默认取 figure 自身的（TonyPlot 版式是灰底，不能写死白色）。
     """
     from matplotlib.backends.backend_agg import FigureCanvasAgg
 
     FigureCanvasAgg(figure)
     buffer = io.BytesIO()
-    figure.savefig(buffer, format="png", dpi=dpi, facecolor="white")
+    figure.savefig(
+        buffer, format="png", dpi=dpi,
+        facecolor=facecolor or figure.get_facecolor(),
+    )
     return buffer.getvalue()

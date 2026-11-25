@@ -73,6 +73,23 @@ def test_render_materials_produces_png(fixtures: Path) -> None:
     assert len(data) > 5000
 
 
+def test_tonyplot_layout_matches_reference(fixtures: Path) -> None:
+    """取向 A：800×600、外围灰底、绘图区按参考图的绝对位置（含黑框）。"""
+    import io
+
+    from PIL import Image
+
+    structure = read_structure(fixtures / "minimal_str.ssf")
+    image = Image.open(io.BytesIO(render_materials(structure))).convert("RGB")
+
+    assert image.size == (800, 600)
+    assert image.getpixel((5, 5)) == (216, 216, 216), "外围应为 #D8D8D8"
+    # 绘图区上边框在 y=60、左边框在 x=128（实测自 TonyPlot 截图）
+    assert sum(image.getpixel((400, 60))) < 240
+    assert sum(image.getpixel((128, 300))) < 240
+    assert sum(image.getpixel((400, 300))) > 240, "绘图区内部应为浅色背景"
+
+
 def test_rendering_does_not_mutate_model(fixtures: Path) -> None:
     curve_set = read_curves(fixtures / "minimal_log.ssf")
     before = curve_set.signal(2).values.copy()

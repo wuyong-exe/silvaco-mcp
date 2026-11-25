@@ -17,7 +17,14 @@ from matplotlib.tri import Triangulation
 
 from ..fields import describe_structure_code
 from ..models import Structure
-from .style import colormap, new_figure, style, to_png
+from .style import (
+    TONYPLOT_DPI,
+    colormap,
+    new_tonyplot_axes,
+    plot_title,
+    to_png,
+    tonyplot_style,
+)
 
 #: Atlas 材料号中电极材料的约定值（实测 r 记录：r 2 91 / r 3 91）
 ELECTRODE_MATERIAL = 91
@@ -27,13 +34,14 @@ CATEGORICAL_CODES = frozenset({513})
 
 #: SSF 区域材料标识 → 名称/配色。编号沿用 TonyPlotPy 的
 #: material_renderer（MIT，见 NOTICE）；Atlas 侧 3=Silicon、91=Electrode
-#: 已在本机 .str 上验证。1/2/3 的配色对齐官方 TonyPlot 的工艺剖面配色，
-#: 便于与 TonyPlot 截图直接对照。
+#: 已在本机 .str 上验证。配色与名称按 TonyPlot 手动截图取色（取向 A：
+#: 与手动结果并排时"像同一个工具出的"），07keshi 实测：
+#: Si (255,178,0)、SiO2 (0,178,255)、Si3N4 (0,255,255)。
 MATERIAL_TABLE: dict[int, tuple[str, str]] = {
     0: ("Gas", "#e2e8f0"),
-    1: ("SiO2", "#1e96d2"),
-    2: ("Nitride", "#35e0dc"),
-    3: ("Silicon", "#e8a33d"),
+    1: ("SiO2", "#00b2ff"),
+    2: ("Si3N4", "#00ffff"),
+    3: ("Silicon", "#ffb200"),
     4: ("Polysilicon", "#ffff00"),
     5: ("Oxynitride", "#b6c9ef"),
     6: ("Aluminum", "#e5b7b7"),
@@ -50,9 +58,7 @@ def render_field(
     cmap: str = "tonyplot",
     levels: int = 64,
     percentiles: tuple[float, float] = (0.5, 99.5),
-    width_in: float = 6.2,
-    height_in: float = 4.4,
-    dpi: int = 150,
+    dpi: int = TONYPLOT_DPI,
     show_outline: bool = True,
     show_electrodes: bool = True,
     categorical: bool | None = None,
@@ -100,10 +106,13 @@ def render_field(
 
     xy = structure.xy
     triangulation = Triangulation(xy[:, 0], xy[:, 1], structure.triangles)
+    xmin, xmax, ymin, ymax = structure.bounds()
 
-    with style():
-        figure = new_figure(width_in, height_in, dpi)
-        axes = figure.add_subplot(1, 1, 1)
+    with tonyplot_style():
+        # 分类字段用图例而不是色标：20 px 宽的色条放不下 "R1 Silicon" 这类标签
+        figure, axes, cbar_axes = new_tonyplot_axes(
+            colorbar=ticks is None, dpi=dpi
+        )
         contour = axes.tricontourf(
             triangulation,
             normalized,
@@ -115,26 +124,38 @@ def render_field(
             segments = boundary_segments(structure.triangles)
             if segments.size:
                 axes.add_collection(
-                    LineCollection(xy[segments], colors="#303030", linewidths=0.6)
+                    LineCollection(xy[segments], colors="black", linewidths=0.7)
                 )
         if show_electrodes:
             _annotate_electrodes(axes, structure)
 
-        axes.set_aspect("equal")
-        axes.set_xlabel("X (um)")
-        axes.set_ylabel("Y (um)")
-        axes.set_title(spec.label)
-        # 与 TonyPlot 一致：y 按深度向下绘制（见 render_materials 中的说明）
-        axes.invert_yaxis()
-        bar = figure.colorbar(contour, ax=axes, fraction=0.046, pad=0.03)
+        pad = 0.04 * (ymax - ymin)
+        axes.set_xlim(xmin, xmax)
+        axes.set_ylim(ymax, ymin - pad)      # y 是深度轴：向下增长
+        axes.set_xlabel("Microns")
+        axes.set_ylabel("Microns")
+        plot_title(figure, structure.meta.tool, structure.source.name)
+
         if ticks is not None:
-            # 分类字段：色标只标真实出现的编号，附区域/材料名
-            bar.set_ticks(ticks)
-            bar.set_ticklabels(tick_labels or [str(tick) for tick in ticks])
-        elif spec.unit:
-            bar.set_label(spec.unit)
-        figure.tight_layout(pad=0.5)
+            _categorical_legend(axes, tick_labels or [], cmap_obj)
+        elif cbar_axes is not None:
+            bar = figure.colorbar(contour, cax=cbar_axes)
+            bar.outline.set_linewidth(0.8)
+            if spec.unit:
+                bar.set_label(spec.unit)
         return to_png(figure, dpi)
+
+
+def _categorical_legend(axes, labels: list[str], cmap: ListedColormap) -> None:
+    handles = [
+        Patch(facecolor=color, edgecolor="black", linewidth=0.5, label=label)
+        for color, label in zip(cmap.colors, labels)
+    ]
+    axes.legend(
+        handles=handles, title="Region", loc="lower right",
+        frameon=True, fancybox=False, edgecolor="black", framealpha=1.0,
+        handlelength=1.6, handleheight=0.9, labelspacing=0.3, borderpad=0.4,
+    )
 
 
 def _categorical_scale(
@@ -228,14 +249,13 @@ def _levels(
 def render_materials(
     structure: Structure,
     *,
-    width_in: float = 6.2,
-    height_in: float = 4.4,
-    dpi: int = 150,
+    dpi: int = TONYPLOT_DPI,
 ) -> bytes:
     """按 SSF 材料标识填充三角网格，画出工艺结构图（如鸟嘴剖面）。
 
-    颜色来自 ``MATERIAL_TABLE``；未收录的材料以 ``Material <n>`` 命名。
-    材料交界处（相邻三角形区域不同）画细线轮廓。
+    版式复刻 TonyPlot（取向 A）：800×600 灰底、绘图区固定位置、不保等比例、
+    两行标题（工具名 + 出处文件名）、带框 "Materials" 图例（按深度从衬底
+    到掩膜排序）。单材料结构也出图——形貌本身就是工艺结果。
     """
     xy = structure.xy
     triangles = structure.triangles
@@ -247,15 +267,20 @@ def render_materials(
     triangle_material = np.array(
         [material_of_region.get(int(r), -1) for r in region_of], dtype=int
     )
+    xmin, xmax, ymin, ymax = structure.bounds()
 
-    with style():
-        figure = new_figure(width_in, height_in, dpi)
-        axes = figure.add_subplot(1, 1, 1)
+    with tonyplot_style():
+        figure, axes, _ = new_tonyplot_axes(dpi=dpi)
         legend_items: list[Patch] = []
+        # 图例顺序按"平均深度从深到浅"：衬底 → 上层膜，与 TonyPlot 一致
+        depth: dict[int, float] = {}
         for material in sorted(set(triangle_material.tolist())):
             mask = triangle_material == material
             if not np.any(mask):
                 continue
+            depth[material] = float(np.nanmean(xy[triangles[mask]][:, :, 1])) if mask.any() else 0.0
+        for material in sorted(depth, key=lambda value: depth[value], reverse=True):
+            mask = triangle_material == material
             name, color = MATERIAL_TABLE.get(
                 material, (f"Material {material}", "#cbd5e1")
             )
@@ -269,29 +294,36 @@ def render_materials(
                     zorder=2,
                 )
             )
-            legend_items.append(Patch(facecolor=color, label=name))
+            legend_items.append(
+                Patch(facecolor=color, edgecolor="black", linewidth=0.5, label=name)
+            )
 
         interface = _region_interface_segments(triangles, region_of)
         if interface.size:
             axes.add_collection(
-                LineCollection(xy[interface], colors="#303030", linewidths=0.6, zorder=3)
+                LineCollection(xy[interface], colors="black", linewidths=0.7, zorder=3)
             )
         boundary = boundary_segments(triangles)
         if boundary.size:
             axes.add_collection(
-                LineCollection(xy[boundary], colors="#303030", linewidths=0.8, zorder=3)
+                LineCollection(xy[boundary], colors="black", linewidths=0.7, zorder=3)
             )
 
-        axes.set_aspect("equal")
-        axes.set_xlabel("X (um)")
-        axes.set_ylabel("Y (um)")
-        axes.set_title("Materials")
-        # TonyPlot 约定：.str 的 y 是"深度"，向下增长（表面在上方）。
-        # matplotlib 默认 y 向上，必须反转，否则结构上下颠倒。
-        axes.invert_yaxis()
+        # 参考图在结构顶面上方留了约 4% 的空白（掩膜不贴边），底部贴合数据底
+        pad = 0.04 * (ymax - ymin)
+        axes.set_xlim(xmin, xmax)
+        axes.set_ylim(ymax, ymin - pad)   # y 是深度轴：向下增长
+        axes.set_xlabel("Microns")
+        axes.set_ylabel("Microns")
+        plot_title(figure, structure.meta.tool, structure.source.name)
         if legend_items:
-            axes.legend(handles=legend_items, frameon=False, loc="best")
-        figure.tight_layout(pad=0.5)
+            axes.legend(
+                handles=legend_items, title="Materials", loc="lower right",
+                frameon=True, fancybox=False, edgecolor="black", framealpha=1.0,
+                fontsize=7.5, title_fontsize=8,
+                handlelength=2.2, handleheight=1.2, labelspacing=0.55,
+                borderpad=0.5,
+            )
         return to_png(figure, dpi)
 
 

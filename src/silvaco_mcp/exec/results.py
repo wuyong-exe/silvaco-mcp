@@ -18,6 +18,7 @@ from ..log import read_curves
 from ..metrics import recipes as recipe_mod
 from ..models import CurveSet, Structure
 from ..render import render_curves, render_field, render_materials
+from ..render.style import TONYPLOT_DPI
 from ..structure import read_structure
 from .check import parse_statements
 from .extract import ExtractResult, read_extract
@@ -201,7 +202,7 @@ def collect_results(
     structure_name: str | None = None,
     log_name: str | None = None,
     render: bool = True,
-    dpi: int = 150,
+    dpi: int = TONYPLOT_DPI,
 ) -> Collected:
     case_dir = Path(case_dir)
     collected = Collected(extract=read_extract(
@@ -243,7 +244,7 @@ def collect_results(
         except (ValueError, KeyError) as error:
             collected.notes.append(f"曲线出图失败: {error}")
         else:
-            target = workspace.results / "curves.png"
+            target = workspace.results / f"curves-{collected.curves.source.stem}.png"
             target.write_bytes(data)
             collected.pngs.append({
                 "kind": "curves", "path": str(target), "bytes": len(data),
@@ -251,25 +252,25 @@ def collect_results(
             })
 
     if collected.structure is not None:
-        # 材料结构图：工艺仿真（如鸟嘴剖面）的主要输出形态
-        distinct_materials = set(collected.structure.region_materials.values())
-        if len(distinct_materials) > 1:
-            try:
-                data = render_materials(collected.structure, dpi=dpi)
-            except (ValueError, SilvacoError) as error:
-                collected.notes.append(f"材料图出图失败: {error}")
-            else:
-                target = workspace.results / "materials.png"
-                target.write_bytes(data)
-                collected.pngs.append({
-                    "kind": "materials", "path": str(target), "bytes": len(data),
-                })
+        # 材料结构图：工艺仿真的主要输出形态。单材料结构（刻蚀/剥离终态）
+        # 也照样出图——形貌本身就是结果，只有轮廓/单一填充也要画出来
+        stem = collected.structure.source.stem
+        single_material = len(set(collected.structure.region_materials.values())) <= 1
+        try:
+            data = render_materials(collected.structure, dpi=dpi)
+        except (ValueError, SilvacoError) as error:
+            collected.notes.append(f"材料图出图失败: {error}")
         else:
-            # 单材料结构（刻蚀/剥离终态常见）：不静默跳过，让调用方能区分
-            # "策略跳过"与"出图失败"，并知道该看区域/字段图
-            collected.notes.append(
-                "材料图跳过：结构只有单一材料（区域图/字段图可见形貌）"
-            )
+            target = workspace.results / f"materials-{stem}.png"
+            target.write_bytes(data)
+            collected.pngs.append({
+                "kind": "materials", "path": str(target), "bytes": len(data),
+                "structure": stem,
+            })
+            if single_material:
+                collected.notes.append(
+                    "单材料结构：材料图只有轮廓与单一填充（形貌即结果）"
+                )
 
         if collected.structure.field_codes:
             chosen_field = (
@@ -284,11 +285,11 @@ def collect_results(
             except (ValueError, SilvacoError) as error:
                 collected.notes.append(f"云图出图失败: {error}")
             else:
-                target = workspace.results / f"field-{chosen_field}.png"
+                target = workspace.results / f"field-{chosen_field}-{stem}.png"
                 target.write_bytes(data)
                 collected.pngs.append({
                     "kind": "field", "path": str(target), "bytes": len(data),
-                    "code": chosen_field,
+                    "code": chosen_field, "structure": stem,
                 })
         else:
             collected.notes.append("结构里没有任何场量，无法出云图")
