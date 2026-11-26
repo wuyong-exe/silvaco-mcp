@@ -18,8 +18,10 @@ from matplotlib.tri import Triangulation
 from ..fields import describe_structure_code
 from ..models import Structure
 from .style import (
+    NET_DOPING_STEPS,
     TONYPLOT_DPI,
     colormap,
+    net_doping_colormap,
     new_tonyplot_axes,
     plot_title,
     to_png,
@@ -31,6 +33,9 @@ ELECTRODE_MATERIAL = 91
 
 #: 分类字段：值是编号而非物理量，连续色标会插值出无意义的渐变
 CATEGORICAL_CODES = frozenset({513})
+
+#: 净掺杂：有符号量，TonyPlot 用 p→结→n 的发散色表 + 分档图例
+NET_DOPING_CODES = frozenset({115})
 
 #: SSF 区域材料标识 → 名称/配色。编号沿用 TonyPlotPy 的
 #: material_renderer（MIT，见 NOTICE）；Atlas 侧 3=Silicon、91=Electrode
@@ -72,7 +77,12 @@ def render_field(
     区域编号是分类量，连续色标会把 1..5 插值成渐变，还会把无区域节点的
     哨兵值（实测 −1022）带进色标刻度。
     """
-    values = structure.field(code)
+    values = structure.field(code) if structure.has(code) else None
+    if values is None:
+        values = _net_doping_field(structure) if code in NET_DOPING_CODES else None
+    if values is None:
+        # 保持解析层的报错语义：缺失的码就是缺失
+        values = structure.field(code)
     spec = describe_structure_code(code)
 
     finite = np.isfinite(values)
@@ -80,12 +90,19 @@ def render_field(
         raise ValueError(f"字段 {code} 全部为非有限值，无法出图")
 
     finite_values = values[finite]
+    net_doping = code in NET_DOPING_CODES or "net doping" in spec.label.lower()
     if categorical is None:
         categorical = code in CATEGORICAL_CODES
 
     ticks: list[int] | None = None
     tick_labels: list[str] | None = None
-    if categorical:
+    if net_doping:
+        # 有符号对数标度：t = sign(N)·log10|N|，±14 为色表两端
+        normalized = _net_doping_values(np.where(finite, values, 0.0))
+        norm = Normalize(-14.0, 14.0)
+        cmap_obj = net_doping_colormap()
+        level_values = np.linspace(-14.0, 14.0, 57)
+    elif categorical:
         # 只统计真正参与三角网的节点：无区域哨兵常伴随"无三角形"的空洞，
         # 它们不会被画出来，就不该占一个色标条目
         used_nodes = np.unique(structure.triangles)
@@ -109,9 +126,9 @@ def render_field(
     xmin, xmax, ymin, ymax = structure.bounds()
 
     with tonyplot_style():
-        # 分类字段用图例而不是色标：20 px 宽的色条放不下 "R1 Silicon" 这类标签
+        # 分类字段/净掺杂用图例而不是右侧色条：TonyPlot 把标尺画在绘图区内
         figure, axes, cbar_axes = new_tonyplot_axes(
-            colorbar=ticks is None, dpi=dpi
+            colorbar=(ticks is None and not net_doping), dpi=dpi
         )
         contour = axes.tricontourf(
             triangulation,
@@ -138,12 +155,61 @@ def render_field(
 
         if ticks is not None:
             _categorical_legend(axes, tick_labels or [], cmap_obj)
+        elif net_doping:
+            # TonyPlot：分档标尺在左下、材料图例在右下，两者并存
+            # （axes.legend 只会保留一个，第一个要 add_artist 固定住）
+            axes.add_artist(_net_doping_legend(axes, cmap_obj))
+            _materials_legend(axes, _material_patches(structure))
         elif cbar_axes is not None:
             bar = figure.colorbar(contour, cax=cbar_axes)
             bar.outline.set_linewidth(0.8)
             if spec.unit:
                 bar.set_label(spec.unit)
         return to_png(figure, dpi)
+
+
+def _net_doping_values(values: np.ndarray) -> np.ndarray:
+    """有符号对数变换：``sign(N)·log10(max(|N|, 1))``，裁到 ±14 个数量级。"""
+    magnitude = np.abs(values)
+    transformed = np.sign(values) * np.log10(np.maximum(magnitude, 1.0))
+    return np.clip(transformed, -14.0, 14.0)
+
+
+def _net_doping_field(structure: Structure) -> np.ndarray | None:
+    """净掺杂 = Nd − Na。
+
+    Atlas 的 .str 直接带 115；Athena 的结构只有 71（施主）/72（受主），
+    TonyPlot 也是按这个定义相减后画图（07keshi 基准 `netdoping.set`）。
+    这是渲染层的定义式换算，不改变解析层的码表。
+    """
+    if structure.has(115):
+        return structure.field(115)
+    if structure.has(71) and structure.has(72):
+        return structure.field(71) - structure.field(72)
+    return None
+
+
+def _net_doping_legend(axes, cmap) -> None:
+    """TonyPlot 的净掺杂标尺：左下角分档色块，n 型在上、p 型在下。"""
+    handles = []
+    for index, value in enumerate(NET_DOPING_STEPS):
+        if index < 7:
+            label, position = f"{value} (n-type)", float(value)
+        elif index == 7:
+            label, position = "0 (junction)", 0.0
+        else:
+            label, position = f"{value} (p-type)", -float(value)
+        handles.append(Patch(
+            facecolor=cmap((position + 14.0) / 28.0), edgecolor="black",
+            linewidth=0.4, label=label,
+        ))
+    return axes.legend(
+        handles=handles, title="Net Doping (/cm3)", loc="lower left",
+        frameon=True, fancybox=False, edgecolor="black", framealpha=1.0,
+        fontsize=7, title_fontsize=8,
+        handlelength=2.4, handleheight=1.05, labelspacing=0.12,
+        borderpad=0.5, handletextpad=0.6,
+    )
 
 
 def _categorical_legend(axes, labels: list[str], cmap: ListedColormap) -> None:
@@ -263,23 +329,13 @@ def render_materials(
         raise ValueError("网格为空，无法绘制材料图")
 
     region_of = structure.triangle_regions
-    material_of_region = structure.region_materials
-    triangle_material = np.array(
-        [material_of_region.get(int(r), -1) for r in region_of], dtype=int
-    )
+    triangle_material = _triangle_materials(structure)
     xmin, xmax, ymin, ymax = structure.bounds()
 
     with tonyplot_style():
         figure, axes, _ = new_tonyplot_axes(dpi=dpi)
         legend_items: list[Patch] = []
-        # 图例顺序按"平均深度从深到浅"：衬底 → 上层膜，与 TonyPlot 一致
-        depth: dict[int, float] = {}
-        for material in sorted(set(triangle_material.tolist())):
-            mask = triangle_material == material
-            if not np.any(mask):
-                continue
-            depth[material] = float(np.nanmean(xy[triangles[mask]][:, :, 1])) if mask.any() else 0.0
-        for material in sorted(depth, key=lambda value: depth[value], reverse=True):
+        for material in _materials_by_depth(structure, triangle_material):
             mask = triangle_material == material
             name, color = MATERIAL_TABLE.get(
                 material, (f"Material {material}", "#cbd5e1")
@@ -317,14 +373,52 @@ def render_materials(
         axes.set_ylabel("Microns")
         plot_title(figure, structure.meta.tool, structure.source.name)
         if legend_items:
-            axes.legend(
-                handles=legend_items, title="Materials", loc="lower right",
-                frameon=True, fancybox=False, edgecolor="black", framealpha=1.0,
-                fontsize=7.5, title_fontsize=8,
-                handlelength=2.2, handleheight=1.2, labelspacing=0.55,
-                borderpad=0.5,
-            )
+            _materials_legend(axes, legend_items)
         return to_png(figure, dpi)
+
+
+def _materials_legend(axes, items) -> None:
+    """TonyPlot 的 Materials 图例：带框白底、标题、右下角（实测 ≈134×98 px）。"""
+    axes.legend(
+        handles=items, title="Materials", loc="lower right",
+        frameon=True, fancybox=False, edgecolor="black", framealpha=1.0,
+        fontsize=9.5, title_fontsize=9.5,
+        handlelength=4.1, handleheight=1.7, labelspacing=0.25,
+        borderpad=0.45, handletextpad=1.3, borderaxespad=0.6,
+    )
+
+
+def _triangle_materials(structure: Structure) -> np.ndarray:
+    """每个三角形的材料号（区域 → 材料）。"""
+    return np.array(
+        [
+            structure.region_materials.get(int(region), -1)
+            for region in structure.triangle_regions
+        ],
+        dtype=int,
+    )
+
+
+def _materials_by_depth(structure: Structure, triangle_material: np.ndarray) -> list[int]:
+    """材料按平均深度从深到浅排序：衬底 → 上层膜（TonyPlot 图例顺序）。"""
+    depth: dict[int, float] = {}
+    for material in sorted(set(triangle_material.tolist())):
+        mask = triangle_material == material
+        if not np.any(mask):
+            continue
+        depth[material] = float(np.nanmean(structure.xy[structure.triangles[mask]][:, :, 1]))
+    return sorted(depth, key=lambda material: depth[material], reverse=True)
+
+
+def _material_patches(structure: Structure) -> list[Patch]:
+    triangle_material = _triangle_materials(structure)
+    items: list[Patch] = []
+    for material in _materials_by_depth(structure, triangle_material):
+        name, color = MATERIAL_TABLE.get(material, (f"Material {material}", "#cbd5e1"))
+        items.append(
+            Patch(facecolor=color, edgecolor="black", linewidth=0.5, label=name)
+        )
+    return items
 
 
 def _region_interface_segments(

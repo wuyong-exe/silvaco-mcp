@@ -162,3 +162,19 @@ def test_stage_inputs_copies_referenced_files(tmp_path: Path) -> None:
     assert staged == ["mask.str"]
     assert (target_dir / "mask.str").read_text(encoding="latin-1") == "structure"
     assert _stage_inputs(deck, target_dir, text) == [], "已存在不覆盖、不重复"
+
+
+def test_default_field_rule_for_process_structures() -> None:
+    """无电极的多区域结构默认画区域索引，有电极的器件结构仍掺杂优先（D11）。"""
+    from dataclasses import replace
+
+    from silvaco_mcp.exec.results import default_field
+
+    structure = read_structure(FIXTURES / "minimal_str.ssf")
+    assert default_field(structure) == 115, "单区域结构没有形貌可看，掺杂优先"
+
+    multi = replace(structure, region_materials={1: 3, 2: 1}, electrodes={})
+    assert default_field(multi) == 513
+
+    device = replace(structure, region_materials={1: 3, 2: 1})
+    assert default_field(device) == 115

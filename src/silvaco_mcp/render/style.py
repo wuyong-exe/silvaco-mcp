@@ -53,6 +53,16 @@ TONYPLOT_COLORS = (
     "#ff7500", "#ff6100", "#ff2300", "#ff0000",
 )
 
+#: 净掺杂色表（TonyPlot 实测 17 档：p 型品红 → 结深蓝 → n 型青）
+NET_DOPING_COLORS = (
+    "#ff00ff", "#e500ff", "#cb00ff", "#b200ff", "#9800ff", "#7f00ff",
+    "#6600ff", "#0000ff", "#0065ff", "#007fff", "#0099ff", "#00b2ff",
+    "#00cbff", "#00e5ff", "#00ffff", "#00ffe5", "#00ffcb",
+)
+
+#: 净掺杂色表图例的刻度值（|log10(N)| 每 2 个数量级一档）
+NET_DOPING_STEPS = (14, 12, 10, 8, 6, 4, 2, 0, 2, 4, 6, 8, 10, 12, 14)
+
 _CMAPS: dict[str, object] = {}
 
 
@@ -125,12 +135,15 @@ def new_tonyplot_axes(*, colorbar: bool = False, dpi: int = TONYPLOT_DPI):
 
 
 def plot_title(figure, tool: str | None, source_name: str | None) -> None:
-    """两行标题：工具名 + ``Data from <文件>``（与 TonyPlot 一致，出处可追溯）。"""
+    """两行标题：工具名 + ``Data from <文件>``（与 TonyPlot 一致，出处可追溯）。
+
+    行位置实测自参考图：首行文字中心 y≈20 px、次行 y≈47 px（600 px 高）。
+    """
     if tool:
-        figure.text(0.5, 0.953, tool, ha="center", va="center", fontsize=8)
+        figure.text(0.5, 0.966, tool, ha="center", va="center", fontsize=8)
     if source_name:
         figure.text(
-            0.5, 0.913, f"Data from {source_name}", ha="center", va="center",
+            0.5, 0.9217, f"Data from {source_name}", ha="center", va="center",
             fontsize=7.5,
         )
 
@@ -145,6 +158,16 @@ def colormap(name: str = "tonyplot"):
             )
         return _CMAPS[key]
     return mpl.colormaps[name]
+
+
+def net_doping_colormap():
+    """净掺杂专用色表：p 型（品红）→ 结（深蓝）→ n 型（青）。"""
+    key = "net_doping"
+    if key not in _CMAPS:
+        _CMAPS[key] = LinearSegmentedColormap.from_list(
+            "net_doping", NET_DOPING_COLORS, N=256
+        )
+    return _CMAPS[key]
 
 
 def new_figure(width_in: float, height_in: float, dpi: int) -> Figure:

@@ -1,17 +1,54 @@
 """把 :class:`CurveSet` 渲染成 PNG。
 
 完整数据留在模型里；渲染时才会抽稀，避免 agent 拿到几万个点。
+
+版式复刻 TonyPlot（取向 A，基准 `tonyplot-idvg-mos1ex01.png`）：同一张
+800×600 画布、红色实线 + 每点 ``x`` 标记、无网格、图例右上带框、
+两行标题（工具名 + 出处）。
 """
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from ..models import CurveSet, Signal
-from .style import TONYPLOT_COLORS, new_figure, style, to_png
+from .style import (
+    TONYPLOT_DPI,
+    TONYPLOT_COLORS,
+    new_tonyplot_axes,
+    plot_title,
+    to_png,
+    tonyplot_style,
+)
 
-_COLORS = ("#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b",
-           "#e377c2", "#7f7f7f", "#bcbd22", "#17becf")
+#: TonyPlot 曲线默认配色（首条为红色）；多曲线时依次取用
+_COLORS = ("#ff0000", "#00a000", "#0000ff", "#ff8000", "#800080", "#008080",
+           "#c000c0", "#606060")
+
+
+def _tonyplot_label(label: str | None) -> str:
+    """``gate voltage (V)`` → ``Gate Voltage (V)``：TonyPlot 把标题首字母大写。"""
+    if not label:
+        return ""
+    head, sep, tail = label.partition("(")
+    head = head.strip()
+    if head:
+        head = " ".join(word[:1].upper() + word[1:] for word in head.split())
+    return f"{head} {sep}{tail}".strip() if sep else head
+
+
+def _sci_tick(value, _position=None) -> str:
+    """TonyPlot 的刻度写法：``4x10^-05``（量级过小/过大时）。"""
+    if value == 0:
+        return "0"
+    magnitude = abs(value)
+    if 1e-2 <= magnitude < 1e4:
+        return f"{value:g}"
+    exponent = int(math.floor(math.log10(magnitude)))
+    mantissa = value / 10 ** exponent
+    return f"${mantissa:.0f}\\mathrm{{x}}10^{{{exponent:+03d}}}$"
 
 
 def render_curves(
@@ -22,11 +59,9 @@ def render_curves(
     log_x: bool = False,
     log_y: bool = False,
     title: str | None = None,
-    width_in: float = 6.4,
-    height_in: float = 4.2,
-    dpi: int = 150,
+    dpi: int = TONYPLOT_DPI,
     max_points: int = 4000,
-    grid: bool = True,
+    grid: bool = False,
 ) -> bytes:
     """渲染曲线，返回 PNG 字节。
 
@@ -44,9 +79,8 @@ def render_curves(
     signals: list[Signal] = [curve_set.signal(code) for code in codes]
     x_all = x_signal.values
 
-    with style():
-        figure = new_figure(width_in, height_in, dpi)
-        axes = figure.add_subplot(1, 1, 1)
+    with tonyplot_style():
+        figure, axes, _ = new_tonyplot_axes(dpi=dpi)
 
         plotted = 0
         for index, signal in enumerate(signals):
@@ -65,8 +99,11 @@ def render_curves(
             axes.plot(
                 x, y,
                 color=_COLORS[index % len(_COLORS)],
-                label=signal.label,
-                linewidth=1.2,
+                marker="x",
+                markersize=4,
+                markeredgewidth=0.8,
+                label=_tonyplot_label(signal.label),
+                linewidth=0.8,
             )
             plotted += 1
 
@@ -75,20 +112,30 @@ def render_curves(
 
         axes.set_xscale("log" if log_x else "linear")
         axes.set_yscale("log" if log_y else "linear")
-        axes.set_xlabel(x_signal.label)
-        if len(signals) == 1:
-            axes.set_ylabel(signals[0].label)
-        else:
-            axes.set_ylabel("Value")
-        if title:
-            axes.set_title(title)
+        # set_*scale 会把主刻度格式重置回默认（0.0 而非 0），这里补回来
+        from matplotlib.ticker import FormatStrFormatter
+
+        if not log_x:
+            axes.xaxis.set_major_formatter(FormatStrFormatter("%g"))
+        axes.set_xlabel(_tonyplot_label(x_signal.label))
+        axes.set_ylabel(
+            _tonyplot_label(signals[0].label) if len(signals) == 1 else "Value"
+        )
+        if not log_y:
+            axes.yaxis.set_major_formatter(_sci_tick)
         if grid:
             axes.grid(True, color="#d9d9d9", linewidth=0.45)
             axes.set_axisbelow(True)
-        axes.legend(frameon=False, labelspacing=0.3)
-        for spine in axes.spines.values():
-            spine.set_linewidth(0.8)
-        figure.tight_layout(pad=0.5)
+        axes.legend(
+            loc="upper right", frameon=True, fancybox=False, edgecolor="black",
+            framealpha=1.0, fontsize=8, handlelength=3.0, borderpad=0.4,
+            labelspacing=0.3,
+        )
+        plot_title(
+            figure,
+            title or curve_set.meta.tool,
+            curve_set.source.name if curve_set.source else None,
+        )
         return to_png(figure, dpi)
 
 

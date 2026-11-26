@@ -74,11 +74,21 @@ def default_field(structure: Structure) -> int:
     优先常用物理量（掺杂），其次"确实有变化"的已收录码，最后退回区域
     索引（513，分类色标）——工艺终态结构常常只剩形状可看，此时形貌本身
     就是结果。全常数场量（如全 0 的码）画出来是一张纯色图，没有信息。
+
+    **无电极的多区域结构**（纯工艺输出）直接给区域索引：掺杂图在这类
+    结构上常常整片均匀或只剩掩膜边界，形貌反而不易读（07keshi D11）；
+    有电极的器件结构仍按掺杂优先。
     """
     known = [
         code for code in structure.field_codes
         if code in STRUCTURE_FIELDS and code != 513
     ]
+    if (
+        513 in structure.field_codes
+        and not structure.electrodes
+        and len(structure.region_materials) > 1
+    ):
+        return 513
     for code in _DEFAULT_FIELDS:
         if code in known:
             return code
@@ -277,9 +287,14 @@ def collect_results(
                 field_code if field_code is not None else default_field(collected.structure)
             )
             if chosen_field == 513:
-                collected.notes.append(
-                    "未发现可用的物理场量，改绘区域索引（分类色标）"
-                )
+                if field_code is None and not collected.structure.electrodes:
+                    collected.notes.append(
+                        "默认字段：区域索引（无电极工艺结构，形貌比掺杂更可读）"
+                    )
+                else:
+                    collected.notes.append(
+                        "未发现可用的物理场量，改绘区域索引（分类色标）"
+                    )
             try:
                 data = render_field(collected.structure, chosen_field, dpi=dpi)
             except (ValueError, SilvacoError) as error:

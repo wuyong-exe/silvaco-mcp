@@ -96,3 +96,29 @@ def test_rendering_does_not_mutate_model(fixtures: Path) -> None:
     render_curves(curve_set, 2, [20], max_points=2)
     np.testing.assert_array_equal(curve_set.signal(2).values, before)
     assert curve_set.points == 5
+
+
+def test_net_doping_is_derived_when_only_nd_and_na_exist(fixtures: Path) -> None:
+    """Athena 的 .str 只有 71/72；净掺杂按 Nd−Na 派生（与 TonyPlot 同定义）。"""
+    from dataclasses import replace
+
+    structure = read_structure(fixtures / "minimal_str.ssf")
+    stripped = replace(
+        structure,
+        field_codes=tuple(code for code in structure.field_codes if code != 115),
+        fields={code: values for code, values in structure.fields.items() if code != 115},
+    )
+    assert not stripped.has(115)
+
+    data = render_field(stripped, 115)
+    assert data.startswith(PNG_MAGIC)
+
+
+def test_curve_ticks_follow_tonyplot_notation(fixtures: Path) -> None:
+    from silvaco_mcp.render.curves import _sci_tick, _tonyplot_label
+
+    assert _sci_tick(0) == "0"
+    assert _sci_tick(0.5) == "0.5"
+    assert _sci_tick(4e-5) == "$4\\mathrm{x}10^{-05}$"
+    assert _tonyplot_label("gate voltage (V)") == "Gate Voltage (V)"
+    assert _tonyplot_label("drain current (A/um)") == "Drain Current (A/um)"
