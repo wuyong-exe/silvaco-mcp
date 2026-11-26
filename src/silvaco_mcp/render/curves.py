@@ -127,9 +127,11 @@ def render_curves(
             axes.grid(True, color="#d9d9d9", linewidth=0.45)
             axes.set_axisbelow(True)
         axes.legend(
-            loc="upper right", frameon=True, fancybox=False, edgecolor="black",
-            framealpha=1.0, fontsize=8, handlelength=3.0, borderpad=0.4,
-            labelspacing=0.3,
+            loc="upper right", bbox_to_anchor=(0.984, 1.0),
+            frameon=True, fancybox=False, edgecolor="black",
+            framealpha=1.0, fontsize=9, handlelength=3.6,
+            borderpad=0.9, handletextpad=0.8, labelspacing=0.3,
+            borderaxespad=0.75,
         )
         plot_title(
             figure,

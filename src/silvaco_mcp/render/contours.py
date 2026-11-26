@@ -156,9 +156,8 @@ def render_field(
         if ticks is not None:
             _categorical_legend(axes, tick_labels or [], cmap_obj)
         elif net_doping:
-            # TonyPlot：分档标尺在左下、材料图例在右下，两者并存
-            # （axes.legend 只会保留一个，第一个要 add_artist 固定住）
-            axes.add_artist(_net_doping_legend(axes, cmap_obj))
+            # TonyPlot：分档标尺在左下（自绘）、材料图例在右下，两者并存
+            _net_doping_legend(axes, cmap_obj)
             _materials_legend(axes, _material_patches(structure))
         elif cbar_axes is not None:
             bar = figure.colorbar(contour, cax=cbar_axes)
@@ -190,26 +189,55 @@ def _net_doping_field(structure: Structure) -> np.ndarray | None:
 
 
 def _net_doping_legend(axes, cmap) -> None:
-    """TonyPlot 的净掺杂标尺：左下角分档色块，n 型在上、p 型在下。"""
-    handles = []
+    """TonyPlot 的净掺杂标尺：左下角分档色块，n 型在上、p 型在下。
+
+    不用 ``axes.legend``：参考图里数字是**右对齐**的（"14" 与 "8" 的括号
+    对齐），而 legend 只能整体左对齐，且内边距无法单独控制。这里按截图
+    量出的像素几何直接在轴坐标里画（框 148×187 px、色块 28×8 px）。
+    """
+    from matplotlib.patches import Rectangle
+
+    x0, y0 = 0.0305, 0.0385          # 框左下角（轴坐标，实测自基准图）
+    width, height = 0.2504, 0.4004   # 148×187 px
+    axes.add_patch(Rectangle(
+        (x0, y0), width, height, transform=axes.transAxes,
+        facecolor="white", edgecolor="black", linewidth=0.8, zorder=5,
+    ))
+    axes.text(
+        x0 + 0.010, y0 + height - 0.0345, "Net Doping (/cm3)",
+        transform=axes.transAxes, ha="left", va="center", fontsize=8, zorder=6,
+    )
+
+    swatch_x = x0 + 0.010
+    swatch_w = 0.0474                # 28 px
+    swatch_h = 0.0171                # 8 px
+    number_x = x0 + 0.0847           # 数字右对齐边
+    suffix_x = number_x + 0.0068
+    row_step = 0.0200                # 9.3 px
+    first_center = y0 + height - 0.0987
+
     for index, value in enumerate(NET_DOPING_STEPS):
         if index < 7:
-            label, position = f"{value} (n-type)", float(value)
+            position, suffix = float(value), "(n-type)"
         elif index == 7:
-            label, position = "0 (junction)", 0.0
+            position, suffix = 0.0, "(junction)"
         else:
-            label, position = f"{value} (p-type)", -float(value)
-        handles.append(Patch(
+            position, suffix = -float(value), "(p-type)"
+        center = first_center - index * row_step
+        axes.add_patch(Rectangle(
+            (swatch_x, center - swatch_h / 2), swatch_w, swatch_h,
+            transform=axes.transAxes,
             facecolor=cmap((position + 14.0) / 28.0), edgecolor="black",
-            linewidth=0.4, label=label,
+            linewidth=0.4, zorder=6,
         ))
-    return axes.legend(
-        handles=handles, title="Net Doping (/cm3)", loc="lower left",
-        frameon=True, fancybox=False, edgecolor="black", framealpha=1.0,
-        fontsize=7, title_fontsize=8,
-        handlelength=2.4, handleheight=1.05, labelspacing=0.12,
-        borderpad=0.5, handletextpad=0.6,
-    )
+        axes.text(
+            number_x, center, f"{value}", transform=axes.transAxes,
+            ha="right", va="center", fontsize=7, zorder=6,
+        )
+        axes.text(
+            suffix_x, center, suffix, transform=axes.transAxes,
+            ha="left", va="center", fontsize=7, zorder=6,
+        )
 
 
 def _categorical_legend(axes, labels: list[str], cmap: ListedColormap) -> None:
