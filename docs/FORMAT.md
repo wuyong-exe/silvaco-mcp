@@ -265,9 +265,32 @@ Can not find a version of silvaco for Windows (x86_64-windows).
 
 另实测 Athena 的 `.str` 场量编号与 **Atlas 完全不同**
 （鸟嘴样本出现 0/1/8/9/11/12/14/19/50/51，语义未核实），现有码表不适用，
-只保留 `code:<n>` 原始通道；材料标识 1=SiO2、2=Nitride、3=Silicon
+只保留 `code:<n>` 原始通道；材料标识 1=SiO2、2=Si3N4、3=Silicon
 沿用 TonyPlotPy 目录（3=Silicon、91=Electrode 已在 Atlas 样本验证）。
 工艺结构的可视化以**材料图**为主（`render_materials`），而非场量云图。
+
+### 4.6 TonyPlot 批处理出图是确定性的（2026-11-26 补充）
+
+真实案例（`07keshi` 刻蚀，9 张参考图）实测出的可复现路径：
+
+```bash
+tonyplot -nosplash -nosipc -st <file>.str -set <layout>.set -png out.png
+tonyplot -nosplash -nosipc -st -png out.png <file>.log
+```
+
+- **`-set` 必须放在被加载文件之后**。放前面会报 `tpcs: no such plot`，
+  set 被整体忽略、静默回退成材料图（实测踩过，无退出码提示）
+- `-png <file>` 是批处理导出；不加会打开 GUI 等待交互
+- 输出固定 800×600、外围 `#D8D8D8`、绘图区 `(128,60)-(719,527)`，
+  即产品渲染复刻的版式（`render/style.py` 的 `TONYPLOT_*` 常量）
+- **同版本下逐字节可复现**：9 张用户参考图用本机默认 TonyPlot 重生成，
+  9/9 与手动图 sha256 完全相同。版本敏感——本机 `lib/tonyplot` 装有
+  3.10.6.R / 3.10.18.R / 3.10.22.R / 5.0.22.R，只有默认版本能复现字节
+- 结构图默认是材料视图；要出等值线/曲线必须给 `-set` 或 `-measured`。
+  净掺杂色表（p 型品红 → 结深蓝 → n 型青，17 档）按 `anelex28.set` 的
+  contour 布局采样，产品侧见 `style.NET_DOPING_COLORS`
+- 因此**增设基准不必人工截图**：命令行就能生成确定性参考图，出处记命令与
+  输入 hash 即可（见 `tests/data/*_benchmark.json` 的登记方式）
 
 ---
 

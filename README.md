@@ -14,7 +14,7 @@ Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck�
 | `run_deck` | 提交 deck 到案例工作区并异步执行 | 起进程、占算力 |
 | `get_job_status` | 作业状态、stdout 尾部、失败诊断 | 只读 |
 | `cancel_job` | 终止运行中的作业（含子进程） | 杀进程 |
-| `read_results` | extract 标量 + 曲线 + 云图 + PNG + **结果契约信封** | 只读（写 PNG 到案例目录） |
+| `read_results` | extract 标量 + 曲线 + 云图 + TonyPlot 版式 PNG + **结果契约信封** | 只读（写 PNG 到案例目录） |
 
 资源：`silvaco://install`、`silvaco://config`。
 
