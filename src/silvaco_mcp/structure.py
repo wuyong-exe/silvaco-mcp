@@ -107,21 +107,27 @@ def read_structure(path: Path | str) -> Structure:
             first_line=first_line(source),
             detail="缺少 c/t 网格记录",
         )
-    if codes is None or not node_values:
+    if codes is None:
+        # 纯几何结构：Athena 的 CMP/刻蚀终态常常只写 c/t/r，没有 s/n 场量记录。
+        # 这类文件依然有完整形貌，可解析、可画材料图，只是 field_codes 为空。
+        diagnostics.append("结构不含场量记录（纯几何），field_codes 为空")
+        codes = ()
+    elif not node_values:
+        # 有 s 声明却没有 n 数据：这是截断/损坏，不能当纯几何放过
         raise NotStructureFile(
             source,
             first_line=first_line(source),
-            detail="缺少 s/n 场量记录",
+            detail="有 s 场量声明但缺少 n 记录",
         )
 
     node_count = len(coordinates)
-    if len(node_values) != node_count:
+    if node_values and len(node_values) != node_count:
         raise FormatError(
             f"节点数不一致：c 记录 {node_count} 个，n 记录 {len(node_values)} 个",
             path=source,
         )
     expected_ids = set(range(node_count))
-    if set(node_values) != expected_ids:
+    if node_values and set(node_values) != expected_ids:
         raise FormatError(
             "n 记录编号不连续（应为 0..N-1）", path=source
         )

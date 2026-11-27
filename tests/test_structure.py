@@ -81,3 +81,31 @@ def test_inconsistent_node_counts(tmp_path: Path) -> None:
     path = write_sample(tmp_path, "missing_node.str", text)
     with pytest.raises(FormatError, match="节点数不一致"):
         read_structure(path)
+
+
+def test_geometry_only_structure_is_accepted(fixtures: Path) -> None:
+    """纯几何 .str（CMP/刻蚀终态）没有 s/n 记录，仍应可解析、可出材料图。"""
+    structure = read_structure(fixtures / "geometry_only.ssf")
+
+    assert structure.node_count == 3
+    assert structure.triangle_count == 1
+    assert structure.field_codes == ()
+    assert structure.fields == {}
+    assert structure.region_materials == {1: 3}
+    assert any("纯几何" in note for note in structure.diagnostics)
+
+
+def test_structure_version_parsed_from_header(fixtures: Path) -> None:
+    """``#ATHENA version 5.21.2 (aka 5.22.3.R)`` 要能读出版本，供证据链使用。"""
+    structure = read_structure(fixtures / "geometry_only.ssf")
+    assert structure.meta.tool == "ATHENA"
+    assert structure.meta.version == "5.21.2"
+
+
+def test_declared_but_missing_node_records_is_still_an_error(tmp_path: Path) -> None:
+    """有 s 声明、n 全缺 = 截断文件，不能当纯几何放过。"""
+    text = _structure_text("5.0 3.0 4.0")
+    lines = [line for line in text.splitlines() if not line.startswith("n ")]
+    path = write_sample(tmp_path, "truncated.str", "\n".join(lines) + "\n")
+    with pytest.raises(NotStructureFile, match="缺少 n 记录"):
+        read_structure(path)

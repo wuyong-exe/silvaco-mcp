@@ -178,3 +178,15 @@ def test_default_field_rule_for_process_structures() -> None:
 
     device = replace(structure, region_materials={1: 3, 2: 1})
     assert default_field(device) == 115
+
+
+def test_geometry_only_structure_renders_materials(tmp_path: Path) -> None:
+    """纯几何结构（CMP/刻蚀终态）没有场量，材料图仍要出、并说明原因。"""
+    case = tmp_path / "cases" / "geo"
+    case.mkdir(parents=True)
+    (case / "pre.str").write_bytes((FIXTURES / "geometry_only.ssf").read_bytes())
+
+    collected = collect_results(case)
+
+    assert "materials" in {png["kind"] for png in collected.pngs}, collected.notes
+    assert any("没有任何场量" in note for note in collected.notes), collected.notes

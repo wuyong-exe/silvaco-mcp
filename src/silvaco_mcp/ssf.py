@@ -19,6 +19,11 @@ _CREATED = re.compile(
     re.IGNORECASE,
 )
 _SSF_VERSION = re.compile(r"#SSF\s*=?\s*([0-9][0-9.]*)")
+#: `.str` 头里的工具版本行，如 ``#ATHENA version 5.21.2 (aka 5.22.3.R)``
+_TOOL_VERSION = re.compile(
+    r"^#?\s*(?P<tool>[A-Za-z][\w.]*)\s+version\s+(?P<version>[0-9][^\s(]*)",
+    re.IGNORECASE,
+)
 
 ENCODING = "latin-1"
 
@@ -181,6 +186,13 @@ def build_meta(tool: str | None, comments: list[str]):
             created_at = match.group("when").strip()
             if tool is None:
                 tool = match.group("tool").strip()
+        elif version is None:
+            # `.str` 没有 "created by ... on ..."，但头里有 "#ATHENA version X"
+            match = _TOOL_VERSION.search(comment)
+            if match:
+                version = match.group("version")
+                if tool is None:
+                    tool = match.group("tool").strip()
         match = _SSF_VERSION.search(comment)
         if match and "SSF" not in header:
             header["SSF"] = match.group(1)

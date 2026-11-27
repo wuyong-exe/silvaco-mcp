@@ -27,7 +27,7 @@ from .exec.detect import detect_silvaco
 from .fields import describe_structure_code
 from .log import read_curves
 from .models import CurveSet, Structure
-from .render import render_curves, render_field
+from .render import render_curves, render_field, render_materials
 from .structure import read_structure
 
 
@@ -164,9 +164,16 @@ def _inspect(args: argparse.Namespace) -> int:
         else:
             _print_structure_summary(payload)
         if args.png:
-            code = args.field if args.field is not None else _default_field(payload)
             try:
-                data = render_field(payload, code, scale=args.scale)
+                if not payload.field_codes:
+                    # 纯几何结构（CMP/刻蚀终态）：没有场量可画，出材料图
+                    data = render_materials(payload)
+                else:
+                    code = (
+                        args.field if args.field is not None
+                        else _default_field(payload)
+                    )
+                    data = render_field(payload, code, scale=args.scale)
             except (ValueError, SilvacoError) as error:
                 print(f"出图失败: {error}", file=sys.stderr)
                 return 5
