@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 
 from ..config import Settings, load_settings
+from ..errors import ContractError
 from ..metrics import recipes as recipe_mod
 from . import pipeline as pipeline_mod
 from .check import (
@@ -26,7 +27,13 @@ from .check import (
 )
 from .detect import detect_silvaco, read_resources, resolve_concurrency
 from .jobs import JobRecord, JobRegistry
-from .record import InputRef, RecordStore, refresh_artifacts, sha256_of
+from .record import (
+    InputRef,
+    RecordStore,
+    build_agent_value,
+    refresh_artifacts,
+    sha256_of,
+)
 from .results import collect_results, compute_values, summarize
 from .runner import JobRunner, recover
 from .workspace import prepare_case, slugify
@@ -538,6 +545,75 @@ def read_results(
     }
     payload.update(summarize(collected, case_dir))
     return payload
+
+
+def record_values(
+    *,
+    values: list[dict] | None = None,
+    job_id: str | None = None,
+    case: str | None = None,
+    settings: Settings | None = None,
+) -> dict:
+    """把 agent 自算的派生值写入实验记录（只允许 ``unverified``）。
+
+    出处由本函数钉住：输入文件必须存在、给了 sha256 就必须与文件一致；
+    值本身不做机器验算——"通过"状态仍只属于能重算的内置配方，否则契约
+    会退化成自证。输入文件日后变化时，复验会把这些值降级 ``failed``。
+
+    每个值的字段：``name / value`` 必填；``unit / source / recipe / inputs /
+    params / assumptions / residuals / note`` 可选。``inputs`` 可写成
+    ``["a.str"]`` 或 ``[{"file": "a.str", "signal": "top-surface"}]``，
+    相对路径按案例目录解析。
+    """
+    settings = settings or load_settings()
+    if not values:
+        return {"ok": False, "error": "values 不能为空"}
+
+    registry = JobRegistry(settings)
+    if job_id is not None:
+        job = registry.get(job_id, slugify(case) if case else None)
+    elif case is not None:
+        matches = [r for r in registry.list(limit=50) if r.case == slugify(case)]
+        job = matches[0] if matches else None
+    else:
+        return {"ok": False, "error": "需要 job_id 或 case 之一"}
+    if job is None:
+        return {"ok": False, "error": f"未找到作业 {job_id or case}"}
+
+    case_dir = settings.case_dir(job.case)
+    store = RecordStore(settings.workspace_root)
+    experiment = store.ensure_for_job(
+        case=job.case,
+        job_id=job.job_id,
+        deck_path=Path(job.deck),
+        simulator_app=job.simulator,
+    )
+    try:
+        envelopes = [build_agent_value(case_dir, spec) for spec in values]
+    except ContractError as error:
+        return {"ok": False, "error": str(error)}
+
+    for envelope in envelopes:
+        experiment.upsert_value(envelope)
+    refresh_artifacts(experiment, case_dir)
+    invalidated = store.revalidate(experiment, case_dir)
+    store.save(experiment)
+
+    return {
+        "ok": True,
+        "case": job.case,
+        "job_id": job.job_id,
+        "record_id": experiment.record_id,
+        "record": {
+            "record_id": experiment.record_id,
+            "job_id": experiment.job_id,
+            "deck": experiment.deck.__dict__,
+            "simulator": experiment.simulator.__dict__,
+            "artifacts": [a.__dict__ for a in experiment.artifacts],
+        },
+        "values": [value.as_dict() for value in experiment.values],
+        "invalidated": invalidated,
+    }
 
 
 _BANNER_VERSION = re.compile(

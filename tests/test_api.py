@@ -8,8 +8,11 @@ from silvaco_mcp.exec.api import (
     cancel_job,
     get_job_status,
     read_results,
+    record_values,
     run_deck,
 )
+from silvaco_mcp.exec.jobs import JobRegistry
+from silvaco_mcp.exec.record import sha256_of
 from silvaco_mcp.exec.results import collect_results, compute_values, summarize
 from silvaco_mcp.structure import read_structure
 
@@ -190,3 +193,37 @@ def test_geometry_only_structure_renders_materials(tmp_path: Path) -> None:
 
     assert "materials" in {png["kind"] for png in collected.pngs}, collected.notes
     assert any("没有任何场量" in note for note in collected.notes), collected.notes
+
+
+def test_record_values_persists_and_revalidates(tmp_path: Path) -> None:
+    """agent 自算值能进记录、带出处；输入被改后自动降级 failed。"""
+    settings = _settings(tmp_path)
+    case_dir = settings.case_dir("cmp")
+    case_dir.mkdir(parents=True)
+    deck = case_dir / "d.in"
+    deck.write_text("go athena\nquit\n", encoding="latin-1")
+    artifact = case_dir / "post.str"
+    artifact.write_text("geometry", encoding="latin-1")
+
+    registry = JobRegistry(settings)
+    registry.create(case="cmp", simulator="athena", deck=deck, mode="run",
+                    timeout_s=60.0, cwd=case_dir)
+
+    payload = record_values(case="cmp", settings=settings, values=[{
+        "name": "H_field", "value": 0.5044, "unit": "um",
+        "source": "derived", "recipe": "cmp.field-height@1",
+        "inputs": ["post.str"], "params": {"samples": 1201},
+        "assumptions": ["表面高度取竖直线与三角边交点的最小 y"],
+    }])
+    assert payload["ok"], payload
+    stored = {value["name"]: value for value in payload["values"]}
+    assert stored["H_field"]["verification"] == "unverified"
+    assert stored["H_field"]["inputs"][0]["sha256"] == sha256_of(artifact)
+
+    artifact.write_text("tampered", encoding="latin-1")
+    again = record_values(case="cmp", settings=settings, values=[{
+        "name": "note_value", "value": 1.0, "source": "statistic"}])
+    assert again["ok"], again
+    assert "H_field" in again["invalidated"]
+    stored = {value["name"]: value for value in again["values"]}
+    assert stored["H_field"]["verification"] == "failed"

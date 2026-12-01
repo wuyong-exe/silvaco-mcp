@@ -7,11 +7,13 @@ from pathlib import Path
 import pytest
 
 from silvaco_mcp.config import Settings
+from silvaco_mcp.errors import ContractError
 from silvaco_mcp.exec.record import (
     ExperimentRecord,
     InputRef,
     RecordStore,
     ValueEnvelope,
+    build_agent_value,
     refresh_artifacts,
     sha256_of,
 )
@@ -175,3 +177,47 @@ def test_create_records_simulator_version(tmp_path: Path) -> None:
     assert loaded is not None
     assert loaded.simulator.app == "athena"
     assert loaded.simulator.version == "5.21.2.R"
+
+
+def test_agent_value_pins_input_hashes(tmp_path: Path) -> None:
+    """自算值的出处由我们钉住：没给 hash 就补算，给了就必须对。"""
+    artifact = write_sample(tmp_path, "post.str", "geometry")
+    envelope = build_agent_value(tmp_path, {
+        "name": "H_field", "value": 0.5044, "unit": "um",
+        "source": "derived", "recipe": "cmp.field-height@1",
+        "inputs": ["post.str"], "params": {"samples": 1201},
+    })
+    assert envelope.verification == "unverified"
+    assert envelope.inputs[0].sha256 == sha256_of(artifact)
+    assert envelope.inputs[0].file == str(artifact)
+
+
+def test_agent_value_rejects_claimed_pass(tmp_path: Path) -> None:
+    """契约不能自证：agent 不许给自己声明"通过"。"""
+    with pytest.raises(ContractError, match="unverified"):
+        build_agent_value(tmp_path, {
+            "name": "x", "value": 1.0, "source": "statistic",
+            "verification": "self-consistency-pass",
+        })
+
+
+def test_agent_value_rejects_bad_numbers_and_hashes(tmp_path: Path) -> None:
+    write_sample(tmp_path, "post.str", "geometry")
+    with pytest.raises(ContractError, match="有限数"):
+        build_agent_value(tmp_path, {"name": "x", "value": float("nan"),
+                                     "source": "statistic"})
+    with pytest.raises(ContractError, match="sha256"):
+        build_agent_value(tmp_path, {
+            "name": "x", "value": 1.0, "source": "statistic",
+            "inputs": [{"file": "post.str", "sha256": "0" * 64}],
+        })
+    with pytest.raises(ContractError, match="不存在"):
+        build_agent_value(tmp_path, {
+            "name": "x", "value": 1.0, "source": "statistic",
+            "inputs": ["nope.str"],
+        })
+
+
+def test_agent_value_requires_recipe_for_derived(tmp_path: Path) -> None:
+    with pytest.raises(ContractError, match="recipe"):
+        build_agent_value(tmp_path, {"name": "x", "value": 1.0})

@@ -215,6 +215,78 @@ def record_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+def build_agent_value(case_dir: Path, spec: dict) -> ValueEnvelope:
+    """把调用方（agent）自算的值做成信封。
+
+    **策略**：agent 自算值只允许 ``verification="unverified"``。"通过"状态
+    保留给能机器复算的内置配方——否则契约会退化成自证，比一份 CSV 更危险
+    （CSV 至少没人误以为它被验证过）。这里能做的是把**出处**钉住：输入文件
+    存在、sha256 与声明一致、参数与假设完整；文件日后被改动时
+    :meth:`RecordStore.revalidate` 会把它降级为 ``failed``。
+    """
+    if not isinstance(spec, dict):
+        raise ContractError("每个值必须是对象")
+    name = str(spec.get("name") or "").strip()
+    if not name:
+        raise ContractError("值缺少 name")
+    if "value" not in spec:
+        raise ContractError(f"{name}: 缺少 value")
+    try:
+        value = float(spec["value"])
+    except (TypeError, ValueError):
+        raise ContractError(f"{name}: value 必须是数值") from None
+    if not math.isfinite(value):
+        raise ContractError(f"{name}: value 必须是有限数（NaN/Inf 不可入契约）")
+
+    verification = spec.get("verification", "unverified")
+    if verification != "unverified":
+        raise ContractError(
+            f"{name}: agent 自算值只允许 verification=\"unverified\"；"
+            "“通过”状态保留给可机器复算的内置配方"
+        )
+
+    inputs: list[InputRef] = []
+    for item in spec.get("inputs") or []:
+        reference = {"file": item} if isinstance(item, str) else dict(item)
+        file_name = reference.get("file")
+        if not file_name:
+            raise ContractError(f"{name}: input 缺少 file")
+        path = Path(file_name)
+        if not path.is_absolute():
+            path = Path(case_dir) / path
+        if not path.is_file():
+            raise ContractError(f"{name}: 输入文件不存在: {path}")
+        actual = sha256_of(path)
+        stated = reference.get("sha256")
+        if stated and stated != actual:
+            raise ContractError(
+                f"{name}: 输入 {path.name} 的 sha256 与声明不一致"
+                "（文件可能被改过或声明写错）"
+            )
+        inputs.append(InputRef(
+            file=str(path), sha256=actual,
+            signal=reference.get("signal"), note=reference.get("note"),
+        ))
+
+    envelope = ValueEnvelope(
+        name=name,
+        value=value,
+        source=str(spec.get("source", "derived")),
+        unit=spec.get("unit"),
+        recipe=spec.get("recipe"),
+        inputs=inputs,
+        params=dict(spec.get("params") or {}),
+        assumptions=list(spec.get("assumptions") or []),
+        verification="unverified",
+        residuals={
+            str(key): float(item) for key, item in (spec.get("residuals") or {}).items()
+        },
+        note=spec.get("note"),
+    )
+    envelope.validate()
+    return envelope
+
+
 class RecordStore:
     """记录的持久化：`cases/<case>/record-<id>.json`，原子写入。"""
 

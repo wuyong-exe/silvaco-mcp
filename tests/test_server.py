@@ -12,6 +12,7 @@ EXPECTED_TOOLS = {
     "get_job_status",
     "cancel_job",
     "read_results",
+    "record_values",
 }
 
 

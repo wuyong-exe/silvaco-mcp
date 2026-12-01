@@ -15,6 +15,7 @@ Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck�
 | `get_job_status` | 作业状态、stdout 尾部、失败诊断 | 只读 |
 | `cancel_job` | 终止运行中的作业（含子进程） | 杀进程 |
 | `read_results` | extract 标量 + 曲线 + 云图 + TonyPlot 版式 PNG + **结果契约信封** | 只读（写 PNG 到案例目录） |
+| `record_values` | 把 agent 自算的派生值写入实验记录（只允许 `unverified`，输入文件 hash 入档） | 写记录（不执行仿真） |
 
 资源：`silvaco://install`、`silvaco://config`。
 
@@ -93,6 +94,7 @@ python -m silvaco_mcp check deck.in
 python -m silvaco_mcp run deck.in --case mycase --wait
 python -m silvaco_mcp status [job_id]
 python -m silvaco_mcp results --job <id>
+python -m silvaco_mcp record --case mycase --file values.json
 python -m silvaco_mcp inspect out.log --x 2 --y 20 --png runs/tmp/iv.png
 python -m silvaco_mcp inspect out.str --field 115 --png runs/tmp/doping.png
 ```

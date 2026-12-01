@@ -19,6 +19,7 @@ from .exec.api import (
     get_job_status as job_status,
     plan_deck as plan_multideck,
     read_results as collect_case_results,
+    record_values as record_case_values,
     run_deck as submit_deck,
     run_pipeline as run_multistage,
 )
@@ -105,6 +106,15 @@ def build_parser() -> argparse.ArgumentParser:
                          help="对指定信号运行配方（如 mos.vt.max-slope@1）")
     results.add_argument("--vd", type=float, default=None)
     results.add_argument("--json", action="store_true")
+
+    record = subparsers.add_parser(
+        "record", help="把 agent 自算的派生值写入实验记录（unverified）"
+    )
+    record.add_argument("--job", default=None)
+    record.add_argument("--case", default=None)
+    record.add_argument("--file", type=Path, required=True,
+                        help="JSON 文件：值数组，或 {\"values\": [...]}")
+    record.add_argument("--json", action="store_true")
     return parser
 
 
@@ -117,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         "run": _run,
         "status": _status,
         "results": _results,
+        "record": _record,
         "plan": _plan,
         "pipeline": _pipeline,
     }
@@ -536,6 +547,32 @@ def _results(args: argparse.Namespace) -> int:
         print(f"图像     {png['path']}  ({png['bytes']} bytes)")
     for note in (payload.get("notes") or []) + (extract.get("notes") or []):
         print(f"  ! {note}")
+    return 0
+
+
+def _record(args: argparse.Namespace) -> int:
+    try:
+        data = json.loads(args.file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"读取 {args.file} 失败: {error}", file=sys.stderr)
+        return 2
+    values = data.get("values") if isinstance(data, dict) else data
+    payload = record_case_values(values=values, job_id=args.job, case=args.case)
+
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+    if not payload.get("ok"):
+        print(payload.get("error", "写入失败"), file=sys.stderr)
+        return 1
+
+    print(f"记录   {payload['record_id']}   案例 {payload['case']}")
+    for item in payload["values"]:
+        unit = item.get("unit") or ""
+        print(f"  {item['name']} = {item['value']:.6g} {unit}  "
+              f"[{item.get('source')}/{item.get('verification')}]")
+    if payload.get("invalidated"):
+        print(f"  ! 因输入变化被降级: {', '.join(payload['invalidated'])}")
     return 0
 
 

@@ -21,6 +21,7 @@ from .exec.api import (
     get_job_status as _get_job_status,
     plan_deck as _plan_deck,
     read_results as _read_results,
+    record_values as _record_values,
     run_deck as _run_deck,
     run_pipeline as _run_pipeline,
 )
@@ -182,6 +183,25 @@ def read_results(
         recipe_id=recipe_id,
         vd=vd,
     )
+
+
+@mcp.tool()
+def record_values(
+    values: list[dict],
+    job_id: str | None = None,
+    case: str | None = None,
+) -> dict:
+    """把你自己算出的派生值写入实验记录（证据链）。
+
+    每个值至少给 ``name`` 与 ``value``；建议同时给 ``unit``、``recipe``
+    （来源说明）、``inputs``（产出的结构/曲线文件）与 ``params``。
+    本工具会把输入文件的 sha256 钉进记录，文件日后被改动则对应值自动
+    降级为 ``failed``。
+
+    **策略**：agent 自算值一律记为 ``unverified``——"通过"状态只留给能
+    机器复算的内置配方。要声明验证状态，请改用配方（``read_results``）。
+    """
+    return _record_values(values=values, job_id=job_id, case=case)
 
 
 @mcp.resource("silvaco://install")

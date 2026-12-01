@@ -104,6 +104,69 @@ def integrate(x: np.ndarray, y: np.ndarray) -> float:
     return float(trapz(np.asarray(y, dtype=float), np.asarray(x, dtype=float)))
 
 
+def top_surface_profile(
+    xy: np.ndarray,
+    triangles: np.ndarray,
+    xs,
+) -> np.ndarray:
+    """沿竖直直线取样，返回每个 x 处材料**最上表面**的高度 ``h = -min(y)``。
+
+    ``y`` 是深度轴（表面在 y≈0，沉积在负 y），所以"最上表面"是交点里
+    最小的 y；没有材料覆盖的 x 返回 NaN。
+
+    实现按三角单元的**边与竖直线求交**，不是"按节点列取最小 y"——后者在
+    侧壁拐角会读到下层材料的节点，把台阶高度高估几倍（CMP/刻蚀量测的经典
+    坑，且这个错误在多数指标上不暴露）。近垂直的退化边不参与插值（会插出
+    伪值），改为把落在取样线上的端点计入候选；端点恰好落在线上时同样计入。
+    """
+    xy = np.asarray(xy, dtype=float)
+    triangles = np.asarray(triangles, dtype=np.int32)
+    xs = np.asarray(xs, dtype=float)
+    if triangles.size == 0 or xy.size == 0:
+        return np.full(xs.shape, np.nan, dtype=float)
+
+    edges = np.vstack(
+        (triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]])
+    )
+    x1 = xy[edges[:, 0], 0]
+    y1 = xy[edges[:, 0], 1]
+    x2 = xy[edges[:, 1], 0]
+    y2 = xy[edges[:, 1], 1]
+    low = np.minimum(x1, x2)
+    high = np.maximum(x1, x2)
+    x_span = float(xy[:, 0].max() - xy[:, 0].min()) or 1.0
+    eps = 1e-9 * max(1.0, x_span)
+
+    result = np.full(xs.shape, np.nan, dtype=float)
+    for index, x0 in enumerate(xs):
+        inside = (low - eps <= x0) & (x0 <= high + eps)
+        if not np.any(inside):
+            continue
+        ex1, ey1 = x1[inside], y1[inside]
+        ex2, ey2 = x2[inside], y2[inside]
+        dx = ex2 - ex1
+        vertical = np.abs(dx) <= eps
+
+        candidates: list[np.ndarray] = []
+        sloped = ~vertical
+        if np.any(sloped):
+            t = (x0 - ex1[sloped]) / dx[sloped]
+            hit = (t >= -1e-9) & (t <= 1.0 + 1e-9)
+            if np.any(hit):
+                candidates.append(
+                    ey1[sloped][hit] + t[hit] * (ey2[sloped][hit] - ey1[sloped][hit])
+                )
+        if np.any(vertical):
+            on_line = np.abs(ex1[vertical] - x0) <= eps
+            if np.any(on_line):
+                candidates.append(ey1[vertical][on_line])
+                candidates.append(ey2[vertical][on_line])
+
+        if candidates:
+            result[index] = -float(np.min(np.concatenate(candidates)))
+    return result
+
+
 def column_intervals(
     xy: np.ndarray,
     triangles: np.ndarray,
