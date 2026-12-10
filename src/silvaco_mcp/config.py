@@ -57,6 +57,9 @@ class Settings:
     def case_dir(self, name: str) -> Path:
         return self.workspace_root / name
 
+    def sweep_dir(self, sweep_id: str) -> Path:
+        return self.workspace_root / "sweeps" / sweep_id
+
 
 def _env_int(name: str, default: int) -> int:
     raw = os.environ.get(name)

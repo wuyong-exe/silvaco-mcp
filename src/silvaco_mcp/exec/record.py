@@ -306,6 +306,7 @@ class RecordStore:
         simulator_version: str | None = None,
         objective: str | None = None,
         pipeline_id: str | None = None,
+        sweep_id: str | None = None,
         created_at: float | None = None,
     ) -> ExperimentRecord:
         record = ExperimentRecord(
@@ -317,6 +318,7 @@ class RecordStore:
             simulator=SimulatorRef(app=simulator_app, version=simulator_version),
             objective=objective,
             pipeline_id=pipeline_id,
+            sweep_id=sweep_id,
         )
         self.save(record)
         return record
@@ -367,6 +369,7 @@ class RecordStore:
         simulator_app: str,
         simulator_version: str | None = None,
         pipeline_id: str | None = None,
+        sweep_id: str | None = None,
     ) -> ExperimentRecord:
         """按 job 取记录；不存在（旧案例或服务重启丢失）则补建骨架。"""
         record = self.get_by_job(job_id, case)
@@ -375,7 +378,7 @@ class RecordStore:
         return self.create(
             case=case, job_id=job_id, deck_path=deck_path,
             simulator_app=simulator_app, simulator_version=simulator_version,
-            pipeline_id=pipeline_id,
+            pipeline_id=pipeline_id, sweep_id=sweep_id,
         )
 
     @staticmethod
