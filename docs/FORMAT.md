@@ -331,6 +331,10 @@ tonyplot -nosplash -nosipc -st -png out.png <file>.log
 `x_step` / `mesh_nodes` 四选一必填），口径随结果与 CSV sidecar 一起返回；
 `mesh_nodes` 附均值警示。极值类（min/max）不受影响。
 
+另：`surface_profile --interval` 是**闭区间**。若任务定义是开区间（如 CMP
+的 `S_trench` 在 x∈(1,2)，x=1 是壁顶），要把端点内缩（`1.0001..1.9999`），
+否则 max 会取到壁顶、指标偏高。
+
 ---
 
 ## 5. 已知风险

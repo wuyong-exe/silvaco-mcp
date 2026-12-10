@@ -115,7 +115,8 @@ def build_parser() -> argparse.ArgumentParser:
         "record", help="把 agent 自算的派生值写入实验记录（unverified）"
     )
     record.add_argument("--job", default=None)
-    record.add_argument("--case", default=None)
+    record.add_argument("--case", default=None,
+                        help="案例名；扫描点是 <sweep_id>-<点名>（见 plan.json）")
     record.add_argument("--file", type=Path, required=True,
                         help="JSON 文件：值数组，或 {\"values\": [...]}")
     record.add_argument("--json", action="store_true")
@@ -125,8 +126,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sweep_plan.add_argument("deck", type=Path)
     sweep_plan.add_argument("--case", default="sweep")
-    sweep_plan.add_argument("--points", type=Path, required=True,
-                            help="JSON：点数组，或 {\"points\": [...]}")
+    sweep_plan.add_argument("--points", required=True,
+                            help="点集：JSON 文件路径，或内联 JSON（以 [ 或 { 开头）")
     sweep_plan.add_argument("--sweep-id", default=None)
     sweep_plan.add_argument("--point-timeout", type=float, default=None)
     sweep_plan.add_argument("--budget", type=float, default=None,
@@ -629,13 +630,22 @@ def _record(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_points_argument(raw: str):
+    """``--points`` 既接受文件路径，也接受内联 JSON（以 ``[`` 或 ``{`` 开头）。"""
+    text = raw.strip()
+    if text.startswith("[") or text.startswith("{"):
+        data = json.loads(text)
+    else:
+        data = json.loads(Path(raw).read_text(encoding="utf-8"))
+    return data.get("points") if isinstance(data, dict) else data
+
+
 def _sweep_plan(args: argparse.Namespace) -> int:
     try:
-        data = json.loads(args.points.read_text(encoding="utf-8"))
+        points = _load_points_argument(args.points)
     except (OSError, json.JSONDecodeError) as error:
-        print(f"读取 {args.points} 失败: {error}", file=sys.stderr)
+        print(f"读取点集失败: {error}", file=sys.stderr)
         return 2
-    points = data.get("points") if isinstance(data, dict) else data
     payload = plan_multisweep(
         deck_path=str(args.deck), points=points, case=args.case,
         sweep_id=args.sweep_id, point_timeout_s=args.point_timeout,

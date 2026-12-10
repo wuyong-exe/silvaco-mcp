@@ -107,6 +107,11 @@ python -m silvaco_mcp inspect out.log --x 2 --y 20 --png runs/tmp/iv.png
 python -m silvaco_mcp inspect out.str --field 115 --png runs/tmp/doping.png
 ```
 
+扫描的几个约定：`sweep-plan --points` 既可给 JSON 文件，也可给内联 JSON
+（以 `[` 或 `{` 开头）；返回的 `points[].deck` 是相对 `sweeps/<sweep_id>/`
+的路径；每点的运行目录/案例名是 `<sweep_id>-<点名>`（`record` / `profile`
+的 `--case` 用它）。`profile --interval` 是闭区间，开区间定义要把端点内缩。
+
 ## 案例工作区
 
 ```

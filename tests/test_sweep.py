@@ -293,3 +293,16 @@ def test_sweep_results_matrix_and_revalidation(tmp_path: Path, monkeypatch) -> N
     again = sweep_results(sweep_id=plan["sweep_id"], settings=settings)
     rows = {row["point"]: row for row in again["rows"]}
     assert rows["a"]["values"]["thickness"]["verification"] == "failed"
+
+
+def test_cli_points_argument_accepts_file_and_inline(tmp_path: Path) -> None:
+    """--points 既接受 JSON 文件，也接受内联 JSON（盲测反馈的可用性修正）。"""
+    from silvaco_mcp.cli import _load_points_argument
+
+    inline = '[{"name": "a", "params": {"time": 1}}]'
+    assert _load_points_argument(inline) == [{"name": "a", "params": {"time": 1}}]
+
+    path = tmp_path / "points.json"
+    path.write_text('{"points": [{"name": "b", "params": {"time": 2}}]}',
+                    encoding="utf-8")
+    assert _load_points_argument(str(path)) == [{"name": "b", "params": {"time": 2}}]

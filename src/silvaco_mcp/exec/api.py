@@ -627,6 +627,9 @@ def record_values(
     params / assumptions / residuals / note`` 可选。``inputs`` 可写成
     ``["a.str"]`` 或 ``[{"file": "a.str", "signal": "top-surface"}]``，
     相对路径按案例目录解析。
+
+    ``case`` 是记录所在的案例名；**扫描点的案例名是 ``<sweep_id>-<点名>``**，
+    见 ``sweeps/<sweep_id>/plan.json`` 的 ``case_name``。
     """
     settings = settings or load_settings()
     if not values:
@@ -697,6 +700,10 @@ def plan_sweep(
     ``points`` 形如 ``[{"name": "t1.0", "params": {"time": 1.0}}, ...]``。
     **点集由调用方给出**，产品不做笛卡尔积、不内置任何点集。每处改写都记在
     ``transformations`` 里（原文 / 注入 / 理由），原 deck 的 sha256 入计划。
+
+    返回里 ``points[].deck`` 是相对 ``sweeps/<sweep_id>/`` 的路径；
+    ``points[].case_name`` 是该点的运行目录名，``record_values`` /
+    ``surface_profile`` 的 ``case`` 参数用它。
     """
     settings = settings or load_settings()
     if (deck_path is None) == (deck_text is None):
@@ -920,6 +927,10 @@ def surface_profile(
     采样口径四选一必填（``xs`` / ``x_range`` / ``x_step`` / ``mesh_nodes``），
     没有默认值；口径随结果与 CSV sidecar 一起返回。``mesh_nodes`` 口径会附
     一条均值警示——网格非均匀时不同口径的 mean 可差数个百分点。
+
+    ``intervals`` 是**闭区间**；若任务定义是开区间（如 CMP 的 ``S_trench``
+    在 x∈(1,2)），请把端点内缩（如 ``[1.0001, 1.9999]``），否则会把侧壁
+    顶点算进 max/min。
     """
     settings = settings or load_settings()
     if path is not None and case is not None:
