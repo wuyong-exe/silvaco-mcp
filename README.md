@@ -3,7 +3,7 @@
 Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck、提交仿真、
 查询作业、回读结果。设计见 [DESIGN.md](DESIGN.md)。
 
-当前进度：**第三步完成（证据链与结果契约）**。skill 层尚未开始。
+当前进度：**扫描与轮廓出口完成（v0.7）**。skill 层尚未开始。
 
 ## 工具
 
@@ -16,6 +16,10 @@ Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck�
 | `cancel_job` | 终止运行中的作业（含子进程） | 杀进程 |
 | `read_results` | extract 标量 + 曲线 + 云图 + TonyPlot 版式 PNG + **结果契约信封** | 只读（写 PNG 到案例目录） |
 | `record_values` | 把 agent 自算的派生值写入实验记录（只允许 `unverified`，输入文件 hash 入档） | 写记录（不执行仿真） |
+| `plan_sweep` | 从基准 deck + **显式点集**生成逐点 deck 与计划（改写全记录，输出名改纯文件名） | 写 `sweeps/<id>/` |
+| `run_sweep` | 按计划逐点提交，每点一份记录、共用 `sweep_id`；失败策略与预算显式 | 起进程、占算力 |
+| `surface_profile` | 结构表面轮廓 h(x) + 区间统计（**数学原语，不是物理指标**；采样口径必填） | 写动轮廓 CSV 到案例目录 |
+| `sweep_results` | 扫描结果矩阵（点 × 指标，逐格带 `verification`） | 写 `matrix.csv` |
 
 资源：`silvaco://install`、`silvaco://config`。
 
@@ -95,6 +99,10 @@ python -m silvaco_mcp run deck.in --case mycase --wait
 python -m silvaco_mcp status [job_id]
 python -m silvaco_mcp results --job <id>
 python -m silvaco_mcp record --case mycase --file values.json
+python -m silvaco_mcp sweep-plan base.in --case mycase --points points.json
+python -m silvaco_mcp sweep-run --sweep <sweep_id> --wait
+python -m silvaco_mcp sweep-results --sweep <sweep_id>
+python -m silvaco_mcp profile --case mycase --x-range 0 3 1201 --interval 0 1
 python -m silvaco_mcp inspect out.log --x 2 --y 20 --png runs/tmp/iv.png
 python -m silvaco_mcp inspect out.str --field 115 --png runs/tmp/doping.png
 ```
@@ -130,6 +138,7 @@ src/silvaco_mcp/
   exec/detect.py check.py                探测与静态检查
   exec/workspace.py jobs.py runner.py    工作区、作业、子进程
   exec/extract.py results.py             结果回读
+  exec/sweep.py profile.py               扫描计划/执行与表面轮廓出口
   exec/api.py                            工具层编排
   server.py                              MCP 入口
   cli.py                                 命令行

@@ -168,7 +168,7 @@ TCAD 天然是扫描型负载（几十个偏压/掺杂组合）。
 
 > **v0.5 实测**：`l.assign` 在语料中出现 0 次，真实写法是 `loop steps=N` + `assign name=...` + `l.end`；DeckBuild 在启动器下直接挂起，原生 loop 不可用。
 
-→ 参数扫描由 **skill 层规划、agent 侧提交**，通过统一实验记录关联为一个 sweep，而非无关联地调用几十次 `run_deck`。扫描计划必须包含总点数、并发上限、单点超时、总时间/重试预算和停止条件。
+→ **扫描计划与执行已由 MCP 承担**（v0.7）：`plan_sweep` 从基准 deck + **调用方显式给出的点集**生成逐点 deck（改写记入 `transformations`，原 deck 的 sha256 入计划），`run_sweep` 每点一个 job、共用 `sweep_id`；skill 层负责点集设计与停止条件判断。产品不内置任何点集、不做笛卡尔积（12 点是测试条件，不是通用默认值）。扫描计划必须包含总点数、并发上限、单点超时、总时间/重试预算和停止条件。
 → 原始 deck 与每个实例的**实际提交 deck 都要落盘并记 hash**；结果同时记录扫描变量与对应作业，不只记录 `job_id`。
 → 进程启动成本由并发闸门和预算控制，不能靠 DeckBuild 原生 loop 规避。失败点是否继续由扫描策略显式决定；收敛失败进入受控退化，不自动重试（§3.6/§7.4）。
 
@@ -529,7 +529,11 @@ probe/full 差异与探针目的
 
 它至少关联：`case_id` / `job_id` / 可选 `pipeline_id` / 可选 `sweep_id` / 可选 `probe_of`。每次结果必须能回到具体 deck、具体产物与具体配方，不能只留一句自然语言总结。
 
+> **v0.7**：`sweep_id` 已由 `plan_sweep` / `run_sweep` 实际写入每份记录，不再是死字段；agent 自算值经 `record_values` 入记录时一律 `unverified`（出处 hash 钉住，输入变动自动降级 `failed`）。
+
 **结果契约（每个数值的信封）**：`source`（silvaco-extract / derived / statistic / analytic）、`recipe@version`、`inputs`（文件+sha256+信号码）、`params`、`assumptions`、`verification`（self-consistency-pass / analytic-pass / benchmark-pass / unverified / failed）、`residuals`。缺字段或 `derived` 无 recipe 都是构造性错误。
+
+**采样口径必须进证据链**（v0.7 实测）：均值类统计量依赖采样口径——网格非均匀时"按节点 x"口径的均值比均匀口径高约 4.6%，且不报错。因此 `surface_profile` 的采样规格（`xs` / `x_range` / `x_step` / `mesh_nodes`）必填、随结果与 CSV sidecar 返回；不可复算的均值不进契约。
 
 **验证章三类**（对应 §3.7 阶梯 3/4/5 层）：
 - 自洽类：恒等式（如消耗硅≈0.44×生成 SiO₂），参考是物理常数，无需外部结果
@@ -618,6 +622,8 @@ probe/full 差异与探针目的
 6. **并行研究支线（限时、可终止）**：探索 DeckBuild 的真实批处理入口；成功则重新评估官方 extract / 原生 loop / 完整多求解器语义，失败即关闭，不阻塞主线。
 
 **验证标准**：参照 sentaurus-mcp 的 `VALIDATION.md` 做法，每个 MCP 工具记录"在哪台机器、哪个 Silvaco 版本、哪个案例上验证过"。本机基线：Windows + Silvaco Atlas 5.30.0.R + `diodeex01`（§4.3 已验证）。
+
+> **v0.7 状态**：扫描计划与执行（`plan_sweep` / `run_sweep` / `sweep_results`）与表面轮廓出口（`surface_profile`）已实现，`sweep_id` 贯通 `ExperimentRecord`；§5 skill 层仍未开始。两次 CMP 盲测暴露的"每次手写四个脚本"已收敛为"一次计划 + 一次执行 + 一次汇总"。
 
 ---
 
