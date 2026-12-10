@@ -41,7 +41,7 @@ from .record import (
     sha256_of,
 )
 from .results import collect_results, compute_values, summarize
-from .runner import JobRunner, recover
+from .runner import JobRunner, recover, tail_text
 from .workspace import prepare_case, slugify
 
 _RUNNERS: dict[tuple[str, int], JobRunner] = {}
@@ -392,6 +392,10 @@ def run_pipeline(
             "duration_s": final.get("duration_s"),
             "diagnosis": final.get("diagnosis"),
             "note": handoff_note,
+            # 失败时附 stdout 尾部：偶发失败的现场（许可/启动/数值）在这里，
+            # 否则只剩一句 diagnosis，排查要翻 tmp 目录（见 FORMAT §5）
+            **({} if stage_state == "done"
+               else {"stdout_tail": _stdout_tail(job.stdout_path)}),
         })
         if stage_state != "done":
             prev_ok = False
@@ -888,6 +892,8 @@ def run_sweep(
             "state": state,
             "diagnosis": diagnosis,
             "duration_s": (registry.get(job.job_id, job.case) or job).duration,
+            **({} if state == "done"
+               else {"stdout_tail": _stdout_tail(job.stdout_path)}),
         })
         if state != "done":
             previous_failed = True
@@ -1106,6 +1112,16 @@ def sweep_results(*, sweep_id: str, settings: Settings | None = None) -> dict:
 _BANNER_VERSION = re.compile(
     r"^\s*Version:\s*\S+\s+(?P<version>\S+)", re.MULTILINE | re.IGNORECASE
 )
+
+def _stdout_tail(stdout_path: Path | str | None, lines: int = 20) -> list[str]:
+    """stdout 末尾若干行（失败现场）；文件不存在返回空列表。"""
+    if not stdout_path:
+        return []
+    path = Path(stdout_path)
+    if not path.is_file():
+        return []
+    return tail_text(path).splitlines()[-lines:]
+
 
 def _banner_version(stdout_path: Path | None) -> str | None:
     """从启动器横幅读求解器版本：``Version: athena 5.21.2 (aka 5.22.3.R)``。

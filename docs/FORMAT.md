@@ -346,6 +346,7 @@ tonyplot -nosplash -nosipc -st -png out.png <file>.log
 | `.log` 非 SSF 文件 | 61/4620 | 无 `p` 记录抛 `NotCurveFile`，附首行诊断 |
 | 大文件 | 268 KB 量级为主 | 流式读取；渲染侧抽稀 |
 | 多版本 `.log` 头差异 | `y`/`z` 有多种形式 | 不依赖 `y`/`z` |
+| silvaco e2e 偶发抖动 | testing 工作区 2/18（固定 `test_m5_e2e`，失败约 16 s、断言原文未留存）；主工作区 20 连跑未复现 | 失败时先看 `stages[].diagnosis` 与 **`stdout_tail`**（v0.7 起失败的 stage/扫描点会带 stdout 末尾 20 行）；若尾部含 license/SFLM 字样，按基础设施处理，再评估受控重试；不要用 sleep 掩盖 |
 
 ---
 
