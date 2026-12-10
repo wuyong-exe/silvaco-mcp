@@ -18,10 +18,14 @@ from .errors import NotCurveFile, NotStructureFile, SilvacoError
 from .exec.api import (
     get_job_status as job_status,
     plan_deck as plan_multideck,
+    plan_sweep as plan_multisweep,
     read_results as collect_case_results,
     record_values as record_case_values,
     run_deck as submit_deck,
     run_pipeline as run_multistage,
+    run_sweep as run_multisweep,
+    surface_profile as collect_profile,
+    sweep_results as collect_sweep_results,
 )
 from .exec.check import check_deck
 from .exec.detect import detect_silvaco
@@ -115,6 +119,51 @@ def build_parser() -> argparse.ArgumentParser:
     record.add_argument("--file", type=Path, required=True,
                         help="JSON 文件：值数组，或 {\"values\": [...]}")
     record.add_argument("--json", action="store_true")
+
+    sweep_plan = subparsers.add_parser(
+        "sweep-plan", help="生成参数扫描计划（显式点集，不执行）"
+    )
+    sweep_plan.add_argument("deck", type=Path)
+    sweep_plan.add_argument("--case", default="sweep")
+    sweep_plan.add_argument("--points", type=Path, required=True,
+                            help="JSON：点数组，或 {\"points\": [...]}")
+    sweep_plan.add_argument("--sweep-id", default=None)
+    sweep_plan.add_argument("--point-timeout", type=float, default=None)
+    sweep_plan.add_argument("--budget", type=float, default=None,
+                            help="总预算（秒），缺省不限")
+    sweep_plan.add_argument("--stop-condition", default=None)
+    sweep_plan.add_argument("--on-failure", choices=("continue", "abort"),
+                            default="continue")
+    sweep_plan.add_argument("--json", action="store_true")
+
+    sweep_run = subparsers.add_parser("sweep-run", help="执行扫描计划")
+    sweep_run.add_argument("--sweep", required=True)
+    sweep_run.add_argument("--wait", action="store_true")
+    sweep_run.add_argument("--wait-timeout", type=float, default=600.0)
+    sweep_run.add_argument("--json", action="store_true")
+
+    sweep_results = subparsers.add_parser("sweep-results", help="扫描结果矩阵")
+    sweep_results.add_argument("--sweep", required=True)
+    sweep_results.add_argument("--json", action="store_true")
+
+    profile = subparsers.add_parser(
+        "profile", help="表面轮廓 h(x) 与区间统计（采样口径必填）"
+    )
+    profile.add_argument("path", type=Path, nargs="?", default=None)
+    profile.add_argument("--case", default=None)
+    profile.add_argument("--structure", default=None,
+                         help="按文件名选 .str（默认取最新）")
+    profile.add_argument("--xs", type=float, nargs="+", default=None,
+                         help="显式采样点")
+    profile.add_argument("--x-range", type=float, nargs=3, default=None,
+                         metavar=("X0", "X1", "N"))
+    profile.add_argument("--x-step", type=float, default=None)
+    profile.add_argument("--mesh-nodes", action="store_true",
+                         help="按网格节点 x 取样（均值会受网格密度影响）")
+    profile.add_argument("--interval", type=float, nargs=2, action="append",
+                         default=None, metavar=("A", "B"))
+    profile.add_argument("--no-csv", action="store_true")
+    profile.add_argument("--json", action="store_true")
     return parser
 
 
@@ -128,6 +177,10 @@ def main(argv: list[str] | None = None) -> int:
         "status": _status,
         "results": _results,
         "record": _record,
+        "sweep-plan": _sweep_plan,
+        "sweep-run": _sweep_run,
+        "sweep-results": _sweep_results,
+        "profile": _profile,
         "plan": _plan,
         "pipeline": _pipeline,
     }
@@ -573,6 +626,110 @@ def _record(args: argparse.Namespace) -> int:
               f"[{item.get('source')}/{item.get('verification')}]")
     if payload.get("invalidated"):
         print(f"  ! 因输入变化被降级: {', '.join(payload['invalidated'])}")
+    return 0
+
+
+def _sweep_plan(args: argparse.Namespace) -> int:
+    try:
+        data = json.loads(args.points.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"读取 {args.points} 失败: {error}", file=sys.stderr)
+        return 2
+    points = data.get("points") if isinstance(data, dict) else data
+    payload = plan_multisweep(
+        deck_path=str(args.deck), points=points, case=args.case,
+        sweep_id=args.sweep_id, point_timeout_s=args.point_timeout,
+        total_budget_s=args.budget, stop_condition=args.stop_condition,
+        on_point_failure=args.on_failure,
+    )
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+    if not payload.get("ok"):
+        print(payload.get("error", "计划失败"), file=sys.stderr)
+        return 1
+    budget = payload["budget"]
+    print(f"扫描计划 {payload['sweep_id']}   案例 {payload['case']}   "
+          f"求解器 {payload['simulator']}")
+    print(f"计划     {payload['plan']}")
+    print(f"点数     {len(payload['points'])}   并发 {budget['max_concurrency']}   "
+          f"失败策略 {budget['on_point_failure']}")
+    for point in payload["points"]:
+        print(f"  {point['name']}: {point['case_name']}  {point['deck']}")
+    return 0
+
+
+def _sweep_run(args: argparse.Namespace) -> int:
+    payload = run_multisweep(
+        sweep_id=args.sweep, wait=args.wait, wait_timeout_s=args.wait_timeout
+    )
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+    if not payload.get("ok") and "points" not in payload:
+        print(payload.get("error", "执行失败"), file=sys.stderr)
+        return 1
+    print(f"扫描     {payload['sweep_id']}   点数 {len(payload['points'])}   "
+          f"状态 {payload['counts']}")
+    for point in payload["points"]:
+        print(f"  {point['name']:<8} {point['state']:<14} {point['case']}")
+    return 0 if payload.get("ok") else 1
+
+
+def _sweep_results(args: argparse.Namespace) -> int:
+    payload = collect_sweep_results(sweep_id=args.sweep)
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+    if not payload.get("ok"):
+        print(payload.get("error", "汇总失败"), file=sys.stderr)
+        return 1
+    print(f"扫描     {payload['sweep_id']}   矩阵 {payload['matrix']}")
+    print(f"指标     {', '.join(payload['value_names']) or '（无）'}")
+    for row in payload["rows"]:
+        cells = ", ".join(
+            f"{name}={row['values'][name]['value']}"
+            f"[{row['values'][name]['verification']}]"
+            for name in payload["value_names"] if name in row["values"]
+        )
+        print(f"  {row['point']:<8} {row['state']:<14} {cells}")
+    return 0
+
+
+def _profile(args: argparse.Namespace) -> int:
+    x_range = None
+    if args.x_range is not None:
+        x_range = [args.x_range[0], args.x_range[1], int(args.x_range[2])]
+    payload = collect_profile(
+        path=str(args.path) if args.path else None,
+        case=args.case,
+        structure=args.structure,
+        xs=args.xs,
+        x_range=x_range,
+        x_step=args.x_step,
+        mesh_nodes=args.mesh_nodes,
+        intervals=args.interval,
+        write_csv=not args.no_csv,
+    )
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+        return 0 if payload.get("ok") else 1
+    if not payload.get("ok"):
+        print(payload.get("error", "轮廓失败"), file=sys.stderr)
+        return 1
+    sampling = payload["sampling"]
+    print(f"结构     {payload['source']}")
+    print(f"采样     {sampling}")
+    print(f"点数     {payload['points']}")
+    for item in payload["intervals"]:
+        low, high = item["interval"]
+        print(f"  [{low:g}, {high:g}]  min={item['min']}  max={item['max']}  "
+              f"mean={item['mean']}  n={item['count']}  nan={item['nan_count']}")
+    for note in payload.get("notes") or []:
+        print(f"  ! {note}")
+    if payload.get("csv"):
+        print(f"CSV      {payload['csv']}")
+        print(f"口径     {payload['sampling_file']}")
     return 0
 
 

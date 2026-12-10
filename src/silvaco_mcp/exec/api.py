@@ -7,6 +7,8 @@ MCP 工具与 CLI 都调用这里，保持"工具薄、模块厚"。
 
 from __future__ import annotations
 
+import json
+import math
 import re
 import shutil
 import threading
@@ -15,9 +17,13 @@ import uuid
 from pathlib import Path
 
 from ..config import Settings, load_settings
-from ..errors import ContractError
+from ..errors import ContractError, SilvacoError
 from ..metrics import recipes as recipe_mod
+from ..metrics.primitives import top_surface_profile
+from ..structure import read_structure
 from . import pipeline as pipeline_mod
+from . import profile as profile_mod
+from . import sweep as sweep_mod
 from .check import (
     SUPPORTED_SIMULATORS,
     check_deck,
@@ -58,6 +64,78 @@ def _runner(settings: Settings, resources=None) -> tuple[JobRunner, str]:
             runner = JobRunner(registry, value, max_retries=settings.max_retries)
             _RUNNERS[key] = runner
         return runner, reason
+
+
+def _submit_deck(
+    *,
+    settings: Settings,
+    install,
+    source: Path | None,
+    text: str,
+    deck_name: str,
+    case: str,
+    simulator: str,
+    mode: str,
+    timeout_s: float,
+    strict: bool,
+    sweep_id: str | None = None,
+) -> dict:
+    """落盘 + 输入装配 + 静态检查 + 建 job/record + 提交。
+
+    ``run_deck`` 与 ``run_sweep`` 共用这一条提交路径，避免两处语义漂移
+    （例如一处补了输入装配、另一处漏了）。返回 ``ok=False`` 时不建 job。
+    """
+    case_name = slugify(case)
+    workspace = prepare_case(settings, case_name)
+    deck_file = workspace.root / (deck_name or f"{case_name}.in")
+    if source is None:
+        deck_file.write_text(text, encoding="latin-1", errors="replace")
+    elif source.resolve() != deck_file.resolve():
+        deck_file.write_bytes(source.read_bytes())
+
+    # deck 引用的输入文件（init/mesh infile=）随 deck 一起进案例工作区：
+    # 不改 deck 一个字（原则 13），只是补齐它运行所需的文件
+    staged = _stage_inputs(source, workspace.root, text)
+
+    report = check_deck(deck_file)
+    if strict and not report.ok:
+        return {
+            "ok": False,
+            "error": "静态检查未通过，未提交运行",
+            "check": report.as_dict(),
+        }
+
+    registry = JobRegistry(settings)
+    job = registry.create(
+        case=case_name,
+        simulator=simulator,
+        deck=deck_file,
+        mode=mode,
+        timeout_s=float(timeout_s),
+        cwd=workspace.root,
+    )
+    store = RecordStore(settings.workspace_root)
+    experiment = store.create(
+        case=case_name,
+        job_id=job.job_id,
+        deck_path=deck_file,
+        simulator_app=simulator,
+        sweep_id=sweep_id,
+    )
+    runner, concurrency_reason = _runner(settings, install.resources)
+    runner.submit(job, [str(install.launcher), simulator, deck_file.name])
+    return {
+        "ok": True,
+        "case": case_name,
+        "deck_file": deck_file,
+        "job": job,
+        "record": experiment,
+        "check": report,
+        "staged": staged,
+        "runner": runner,
+        "concurrency": concurrency_reason,
+        "store": store,
+    }
 
 
 def run_deck(
@@ -127,63 +205,48 @@ def run_deck(
         }
 
     case_name = slugify(case or (Path(deck_name).stem if deck_name else "case"))
-    workspace = prepare_case(settings, case_name)
-    deck_file = workspace.root / (deck_name or f"{case_name}.in")
-    if source is None:
-        deck_file.write_text(text, encoding="latin-1", errors="replace")
-    elif source.resolve() != deck_file.resolve():
-        deck_file.write_bytes(source.read_bytes())
-
-    # deck 引用的输入文件（init/mesh infile=）随 deck 一起进案例工作区：
-    # 不改 deck 一个字（原则 13），只是补齐它运行所需的文件
-    staged = _stage_inputs(source, workspace.root, text)
-
-    report = check_deck(deck_file)
-    if strict and not report.ok:
-        return {
-            "ok": False,
-            "error": "静态检查未通过，未提交运行",
-            "check": report.as_dict(),
-        }
-
-    registry = JobRegistry(settings)
-    record = registry.create(
+    submitted = _submit_deck(
+        settings=settings,
+        install=install,
+        source=source,
+        text=text,
+        deck_name=deck_name or "",
         case=case_name,
         simulator=simulator,
-        deck=deck_file,
         mode=mode,
         timeout_s=float(timeout_s) if timeout_s else settings.job_timeout_s,
-        cwd=workspace.root,
+        strict=strict,
+        sweep_id=None,
     )
-    store = RecordStore(settings.workspace_root)
-    experiment = store.create(
-        case=case_name,
-        job_id=record.job_id,
-        deck_path=deck_file,
-        simulator_app=simulator,
-    )
-    runner, concurrency_reason = _runner(settings, install.resources)
-    runner.submit(record, [str(install.launcher), simulator, deck_file.name])
+    if not submitted.get("ok"):
+        return submitted
+
+    job = submitted["job"]
+    experiment = submitted["record"]
+    registry = JobRegistry(settings)
     payload = {
         "ok": True,
-        "job": record.as_dict(),
+        "job": job.as_dict(),
         "simulator": simulator,
-        "case": case_name,
-        "check": report.as_dict(),
+        "case": submitted["case"],
+        "check": submitted["check"].as_dict(),
         "record": experiment.as_dict(),
-        "staged_inputs": staged,
-        "concurrency": {"effective": runner.max_concurrency, "reason": concurrency_reason},
+        "staged_inputs": submitted["staged"],
+        "concurrency": {
+            "effective": submitted["runner"].max_concurrency,
+            "reason": submitted["concurrency"],
+        },
     }
     if wait:
-        payload["wait"] = _wait_for(registry, record, wait_timeout_s)
+        payload["wait"] = _wait_for(registry, job, wait_timeout_s)
         # wait 结束后刷新 job 快照，避免调用方读到提交时的旧状态
         if payload["wait"].get("state") in _TERMINAL:
             payload["job"] = payload["wait"]
         # 版本以启动器横幅为准，写进记录（§3.7 可复现：同 deck + 同版本）
-        version = _banner_version(Path(record.stdout_path))
+        version = _banner_version(Path(job.stdout_path))
         if version and experiment.simulator.version is None:
             experiment.simulator.version = version
-            store.save(experiment)
+            submitted["store"].save(experiment)
             payload["record"] = experiment.as_dict()
     return payload
 
@@ -616,10 +679,421 @@ def record_values(
     }
 
 
+def plan_sweep(
+    *,
+    deck_path: str | None = None,
+    deck_text: str | None = None,
+    points: list[dict] | None = None,
+    case: str = "sweep",
+    sweep_id: str | None = None,
+    point_timeout_s: float | None = None,
+    total_budget_s: float | None = None,
+    stop_condition: str | None = None,
+    on_point_failure: str = "continue",
+    settings: Settings | None = None,
+) -> dict:
+    """从基准 deck + 显式点列表生成扫描计划（只出计划，不执行）。
+
+    ``points`` 形如 ``[{"name": "t1.0", "params": {"time": 1.0}}, ...]``。
+    **点集由调用方给出**，产品不做笛卡尔积、不内置任何点集。每处改写都记在
+    ``transformations`` 里（原文 / 注入 / 理由），原 deck 的 sha256 入计划。
+    """
+    settings = settings or load_settings()
+    if (deck_path is None) == (deck_text is None):
+        return {"ok": False, "error": "deck_path 与 deck_text 必须且只能提供其一"}
+    if on_point_failure not in {"continue", "abort"}:
+        return {"ok": False, "error": "on_point_failure 只能是 continue 或 abort"}
+
+    source: Path | None = None
+    if deck_path is not None:
+        source = Path(deck_path).expanduser()
+        if not source.is_file():
+            return {"ok": False, "error": f"deck 不存在: {source}"}
+        text = source.read_text(encoding="latin-1", errors="replace")
+        deck_name = source.name
+    else:
+        text = deck_text or ""
+        deck_name = f"{slugify(case)}.in"
+
+    simulator = first_go_target(text)
+    if simulator not in SUPPORTED_SIMULATORS:
+        return {
+            "ok": False,
+            "error": f"不支持的求解器 {simulator!r}；仅支持 "
+                     f"{', '.join(sorted(SUPPORTED_SIMULATORS))}",
+        }
+    targets = sorted(set(go_targets(text)))
+    if len(targets) > 1:
+        return {
+            "ok": False,
+            "error": f"deck 在多个求解器之间切换 {targets}；扫描只支持单求解器 deck",
+            "simulators": targets,
+        }
+
+    sweep_id = sweep_id or sweep_mod.new_sweep_id()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", sweep_id):
+        return {"ok": False, "error": f"sweep_id {sweep_id!r} 含非法字符"}
+    if settings.sweep_dir(sweep_id).exists():
+        return {"ok": False, "error": f"sweep_id {sweep_id} 已存在，不覆盖既有计划"}
+
+    concurrency, concurrency_reason = resolve_concurrency(
+        settings.max_concurrency, read_resources()
+    )
+    budget = {
+        "total_points": len(points or []),
+        "max_concurrency": concurrency,
+        "concurrency_reason": concurrency_reason,
+        "point_timeout_s": float(point_timeout_s or settings.job_timeout_s),
+        "total_budget_s": float(total_budget_s) if total_budget_s else None,
+        "stop_condition": stop_condition or "跑完全部点（失败按 on_point_failure 处理）",
+        "on_point_failure": on_point_failure,
+    }
+
+    try:
+        plan = sweep_mod.build_sweep_plan(
+            deck_text=text, deck_name=deck_name, points=points or [],
+            case=slugify(case), sweep_id=sweep_id, budget=budget,
+        )
+        plan["simulator"] = simulator
+        plan_path = sweep_mod.write_sweep_plan(plan, settings)
+    except sweep_mod.SweepError as error:
+        return {"ok": False, "error": str(error)}
+
+    return {
+        "ok": True,
+        "sweep_id": sweep_id,
+        "case": slugify(case),
+        "simulator": simulator,
+        "plan": str(plan_path),
+        "budget": budget,
+        "points": [
+            {
+                "name": point["name"],
+                "params": point["params"],
+                "case_name": point["case_name"],
+                "deck": point["deck"],
+                "deck_sha256": point["deck_sha256"],
+                "transformations": point["transformations"],
+            }
+            for point in plan["points"]
+        ],
+    }
+
+
+def run_sweep(
+    *,
+    sweep_id: str,
+    wait: bool = False,
+    wait_timeout_s: float = 600.0,
+    settings: Settings | None = None,
+) -> dict:
+    """执行已落盘的扫描计划：每点一个 job / 一份记录，共用 ``sweep_id``。"""
+    settings = settings or load_settings()
+    plan = sweep_mod.load_sweep_plan(sweep_id, settings)
+    if plan is None:
+        return {"ok": False, "error": f"未找到扫描计划 {sweep_id}"}
+
+    changed = sweep_mod.verify_sweep_plan(plan, settings)
+    if changed:
+        return {
+            "ok": False,
+            "error": f"计划中的 deck 与登记 sha256 不一致（被改动或损坏）: {changed}",
+        }
+
+    install = detect_silvaco(settings, probe_banner=False)
+    if install.launcher is None:
+        return {
+            "ok": False,
+            "error": "未找到 Silvaco 启动器；请设置 SILVACO_HOME",
+            "issues": list(install.issues),
+        }
+
+    sweep_dir = settings.sweep_dir(sweep_id)
+    budget = plan.get("budget") or {}
+    on_failure = budget.get("on_point_failure", "continue")
+    point_timeout = float(budget.get("point_timeout_s") or settings.job_timeout_s)
+    total_budget = budget.get("total_budget_s")
+    started = time.time()
+    deadline = started + float(total_budget) if total_budget else None
+
+    registry = JobRegistry(settings)
+    results: list[dict] = []
+    counts: dict[str, int] = {}
+    previous_failed = False
+    budget_stopped = False
+
+    for index, point in enumerate(plan.get("points") or [], 1):
+        deck_path = sweep_dir / point["deck"]
+        base = {
+            "index": index, "name": point["name"], "case": point["case_name"],
+            "deck": point["deck"],
+        }
+        if budget_stopped or (deadline is not None and time.time() > deadline):
+            budget_stopped = True
+            results.append({**base, "state": "skipped_budget",
+                            "diagnosis": ["总预算耗尽，未提交"]})
+            continue
+        if previous_failed and on_failure == "abort":
+            results.append({**base, "state": "blocked",
+                            "diagnosis": ["前一点失败（on_point_failure=abort）"]})
+            continue
+
+        text = deck_path.read_text(encoding="latin-1", errors="replace")
+        submitted = _submit_deck(
+            settings=settings,
+            install=install,
+            source=deck_path,
+            text=text,
+            deck_name=deck_path.name,
+            case=point["case_name"],
+            simulator=plan.get("simulator") or first_go_target(text) or "",
+            mode="sweep",
+            timeout_s=point_timeout,
+            strict=False,
+            sweep_id=sweep_id,
+        )
+        if not submitted.get("ok"):
+            results.append({**base, "state": "failed",
+                            "diagnosis": [submitted.get("error") or "提交失败"]})
+            previous_failed = True
+            continue
+
+        job = submitted["job"]
+        experiment = submitted["record"]
+        if wait:
+            final = _wait_for(registry, job, wait_timeout_s)
+            state = final.get("state")
+            diagnosis = final.get("diagnosis") or []
+            version = _banner_version(Path(job.stdout_path))
+            if version and experiment.simulator.version is None:
+                experiment.simulator.version = version
+                submitted["store"].save(experiment)
+        else:
+            current = registry.get(job.job_id, job.case) or job
+            state = current.state
+            diagnosis = current.diagnosis
+
+        results.append({
+            **base,
+            "job_id": job.job_id,
+            "record_id": experiment.record_id,
+            "state": state,
+            "diagnosis": diagnosis,
+            "duration_s": (registry.get(job.job_id, job.case) or job).duration,
+        })
+        if state != "done":
+            previous_failed = True
+
+    for item in results:
+        counts[item["state"]] = counts.get(item["state"], 0) + 1
+
+    payload = {
+        "sweep_id": sweep_id,
+        "started_at": started,
+        "finished_at": time.time(),
+        "points": results,
+        "counts": counts,
+    }
+    (sweep_dir / "run.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
+    ok = all(item["state"] == "done" for item in results) if wait else True
+    return {"ok": ok, **payload, "plan": str(sweep_dir / "plan.json")}
+
+
+def surface_profile(
+    *,
+    path: str | None = None,
+    case: str | None = None,
+    structure: str | None = None,
+    xs: list[float] | None = None,
+    x_range: list[float] | None = None,
+    x_step: float | None = None,
+    mesh_nodes: bool = False,
+    intervals: list[list[float]] | None = None,
+    write_csv: bool = True,
+    settings: Settings | None = None,
+) -> dict:
+    """结构表面轮廓 h(x) 与区间统计（**数学原语，不是物理指标**）。
+
+    采样口径四选一必填（``xs`` / ``x_range`` / ``x_step`` / ``mesh_nodes``），
+    没有默认值；口径随结果与 CSV sidecar 一起返回。``mesh_nodes`` 口径会附
+    一条均值警示——网格非均匀时不同口径的 mean 可差数个百分点。
+    """
+    settings = settings or load_settings()
+    if path is not None and case is not None:
+        return {"ok": False, "error": "path 与 case 只能提供其一"}
+
+    if path is not None:
+        source_path = Path(path).expanduser()
+        if not source_path.is_file():
+            return {"ok": False, "error": f"结构文件不存在: {source_path}"}
+        case_name = None
+    elif case is not None:
+        case_name = slugify(case)
+        case_dir = settings.case_dir(case_name)
+        if not case_dir.is_dir():
+            return {"ok": False, "error": f"案例目录不存在: {case_dir}"}
+        source_path, problem = _pick_structure(case_dir, structure)
+        if problem:
+            return {"ok": False, "error": problem}
+        assert source_path is not None
+    else:
+        return {"ok": False, "error": "需要 path 或 case 之一"}
+
+    try:
+        structure_obj = read_structure(source_path)
+    except SilvacoError as error:
+        return {"ok": False, "error": str(error)}
+
+    try:
+        points, sampling, notes = profile_mod.sample_points(
+            structure_obj, xs=xs, x_range=x_range,
+            x_step=x_step, mesh_nodes=mesh_nodes,
+        )
+        profile = top_surface_profile(
+            structure_obj.xy, structure_obj.triangles, points
+        )
+        stats = profile_mod.interval_stats(points, profile, intervals)
+    except ValueError as error:
+        return {"ok": False, "error": str(error)}
+
+    values = [
+        None if not math.isfinite(value) else (0.0 if value == 0 else float(value))
+        for value in profile.tolist()
+    ]
+    payload: dict = {
+        "ok": True,
+        "source": str(source_path),
+        "sha256": sha256_of(source_path),
+        "points": int(points.size),
+        "sampling": sampling,
+        "h": values,
+        "intervals": stats,
+        "notes": notes,
+    }
+
+    if write_csv:
+        root = settings.case_dir(case_name) if case_name else source_path.parent
+        csv_path, sidecar = profile_mod.write_profile_csv(
+            root / "results", source_path.stem, points, profile,
+            sampling=sampling, intervals=stats,
+            source=source_path, sha256=payload["sha256"],
+        )
+        payload["csv"] = str(csv_path)
+        payload["sampling_file"] = str(sidecar)
+
+    return payload
+
+
+def _pick_structure(case_dir: Path, name: str | None) -> tuple[Path | None, str | None]:
+    candidates = sorted(
+        case_dir.rglob("*.str"), key=lambda item: item.stat().st_mtime
+    )
+    if not candidates:
+        return None, "案例目录里没有 .str 结构文件"
+    if name:
+        matches = [path for path in candidates if path.name == name]
+        if not matches:
+            available = ", ".join(path.name for path in candidates)
+            return None, f"指定的结构文件 {name} 不存在；可用: {available}"
+        return matches[-1], None
+    return candidates[-1], None
+
+
+def sweep_results(*, sweep_id: str, settings: Settings | None = None) -> dict:
+    """汇总同一 sweep_id 下所有点的记录：点 × 指标矩阵（带 verification）。"""
+    settings = settings or load_settings()
+    plan = sweep_mod.load_sweep_plan(sweep_id, settings)
+    if plan is None:
+        return {"ok": False, "error": f"未找到扫描计划 {sweep_id}"}
+
+    sweep_dir = settings.sweep_dir(sweep_id)
+    run_path = sweep_dir / "run.json"
+    run_data: dict = {}
+    if run_path.is_file():
+        try:
+            run_data = json.loads(run_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            run_data = {}
+    entries = {item["name"]: item for item in run_data.get("points") or []}
+
+    store = RecordStore(settings.workspace_root)
+    rows: list[dict] = []
+    value_names: list[str] = []
+    param_names: list[str] = []
+
+    for point in plan.get("points") or []:
+        entry = entries.get(point["name"], {})
+        case_name = point["case_name"]
+        for key in point.get("params") or {}:
+            if key not in param_names:
+                param_names.append(key)
+
+        record = None
+        if entry.get("record_id"):
+            record = store.get(case_name, entry["record_id"])
+        values: dict[str, dict] = {}
+        if record is not None:
+            store.revalidate(record, settings.case_dir(case_name))
+            store.save(record)
+            for envelope in record.values:
+                values[envelope.name] = {
+                    "value": (None if not math.isfinite(envelope.value)
+                              else float(envelope.value)),
+                    "unit": envelope.unit,
+                    "source": envelope.source,
+                    "recipe": envelope.recipe,
+                    "verification": envelope.verification,
+                }
+                if envelope.name not in value_names:
+                    value_names.append(envelope.name)
+
+        rows.append({
+            "point": point["name"],
+            "params": point.get("params") or {},
+            "case": case_name,
+            "job_id": entry.get("job_id"),
+            "record_id": entry.get("record_id"),
+            "state": entry.get("state") or ("not-run" if not entry else "unknown"),
+            "diagnosis": entry.get("diagnosis") or [],
+            "values": values,
+        })
+
+    columns = ["point", "state", "case"] + param_names
+    matrix_path = sweep_dir / "matrix.csv"
+    header = list(columns)
+    for name in value_names:
+        header.append(name)
+        header.append(f"{name}.verification")
+    lines = [",".join(header)]
+    for row in rows:
+        cells = [row["point"], row["state"], row["case"]]
+        for key in param_names:
+            cells.append(str(row["params"].get(key, "")))
+        for name in value_names:
+            cell = row["values"].get(name)
+            if cell is None or cell.get("value") is None:
+                cells.extend(["", ""])
+            else:
+                cells.extend([f"{cell['value']:.12g}", cell.get("verification") or ""])
+        lines.append(",".join(cells))
+    matrix_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    return {
+        "ok": True,
+        "sweep_id": sweep_id,
+        "matrix": str(matrix_path),
+        "columns": columns,
+        "value_names": value_names,
+        "rows": rows,
+    }
+
+
 _BANNER_VERSION = re.compile(
     r"^\s*Version:\s*\S+\s+(?P<version>\S+)", re.MULTILINE | re.IGNORECASE
 )
-
 
 def _banner_version(stdout_path: Path | None) -> str | None:
     """从启动器横幅读求解器版本：``Version: athena 5.21.2 (aka 5.22.3.R)``。

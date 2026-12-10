@@ -20,10 +20,14 @@ from .exec.api import (
     cancel_job as _cancel_job,
     get_job_status as _get_job_status,
     plan_deck as _plan_deck,
+    plan_sweep as _plan_sweep,
     read_results as _read_results,
     record_values as _record_values,
     run_deck as _run_deck,
     run_pipeline as _run_pipeline,
+    run_sweep as _run_sweep,
+    surface_profile as _surface_profile,
+    sweep_results as _sweep_results,
 )
 from .exec.check import check_deck as _check_deck
 from .exec.detect import detect_silvaco as _detect_silvaco
@@ -202,6 +206,85 @@ def record_values(
     机器复算的内置配方。要声明验证状态，请改用配方（``read_results``）。
     """
     return _record_values(values=values, job_id=job_id, case=case)
+
+
+@mcp.tool()
+def plan_sweep(
+    points: list[dict],
+    deck_path: str | None = None,
+    deck_text: str | None = None,
+    case: str = "sweep",
+    sweep_id: str | None = None,
+    point_timeout_s: float | None = None,
+    total_budget_s: float | None = None,
+    stop_condition: str | None = None,
+    on_point_failure: str = "continue",
+) -> dict:
+    """从基准 deck + 显式点列表生成参数扫描计划（只出计划，不执行）。
+
+    ``points`` 形如 ``[{"name": "t1.0", "params": {"time": 1.0}}, ...]``——
+    **点集必须由你显式给出**，工具不做笛卡尔积、不内置任何点集。每处改写
+    都会记进 ``transformations``（原文/注入/理由），原 deck 的 sha256 入计划；
+    结构输出名会被改成互不覆盖的纯文件名。
+    """
+    return _plan_sweep(
+        deck_path=deck_path, deck_text=deck_text, points=points, case=case,
+        sweep_id=sweep_id, point_timeout_s=point_timeout_s,
+        total_budget_s=total_budget_s, stop_condition=stop_condition,
+        on_point_failure=on_point_failure,
+    )
+
+
+@mcp.tool()
+def run_sweep(
+    sweep_id: str,
+    wait: bool = False,
+    wait_timeout_s: float = 600.0,
+) -> dict:
+    """执行已落盘的扫描计划：每点一个 job / 一份记录，共用同一个 ``sweep_id``。
+
+    失败点默认 ``continue``（记录后继续，见计划里的 ``on_point_failure``）；
+    总预算耗尽时剩余点标 ``skipped_budget``。
+    """
+    return _run_sweep(
+        sweep_id=sweep_id, wait=wait, wait_timeout_s=wait_timeout_s
+    )
+
+
+@mcp.tool()
+def surface_profile(
+    path: str | None = None,
+    case: str | None = None,
+    structure: str | None = None,
+    xs: list[float] | None = None,
+    x_range: list[float] | None = None,
+    x_step: float | None = None,
+    mesh_nodes: bool = False,
+    intervals: list[list[float]] | None = None,
+    write_csv: bool = True,
+) -> dict:
+    """结构表面轮廓 h(x) 与区间统计（**数学原语，不是物理指标**）。
+
+    采样口径四选一**必填**、没有默认值：``xs`` / ``x_range=[x0,x1,n]`` /
+    ``x_step`` / ``mesh_nodes``。口径随结果与 CSV sidecar 返回；``mesh_nodes``
+    （按网格节点 x 取样）会附均值警示——网格非均匀时 mean 可差数个百分点。
+    输入可以是 ``path``（.str 文件）或 ``case``（+ ``structure`` 文件名）。
+    """
+    return _surface_profile(
+        path=path, case=case, structure=structure, xs=xs, x_range=x_range,
+        x_step=x_step, mesh_nodes=mesh_nodes, intervals=intervals,
+        write_csv=write_csv,
+    )
+
+
+@mcp.tool()
+def sweep_results(sweep_id: str) -> dict:
+    """汇总同一 ``sweep_id`` 下的扫描结果：点 × 指标矩阵。
+
+    每格带 ``verification`` 状态；失败点保留行并给 ``state`` / ``diagnosis``；
+    同时写出 ``sweeps/<id>/matrix.csv``。不做趋势判断或排序。
+    """
+    return _sweep_results(sweep_id=sweep_id)
 
 
 @mcp.resource("silvaco://install")

@@ -13,6 +13,10 @@ EXPECTED_TOOLS = {
     "cancel_job",
     "read_results",
     "record_values",
+    "plan_sweep",
+    "run_sweep",
+    "surface_profile",
+    "sweep_results",
 }
 
 
