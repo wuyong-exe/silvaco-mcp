@@ -626,7 +626,8 @@ def record_values(
     每个值的字段：``name / value`` 必填；``unit / source / recipe / inputs /
     params / assumptions / residuals / note`` 可选。``inputs`` 可写成
     ``["a.str"]`` 或 ``[{"file": "a.str", "signal": "top-surface"}]``，
-    相对路径按案例目录解析。
+    相对路径按案例目录解析；**信封里存的是相对案例目录的路径**，
+    工作区搬移后仍可复验。
 
     ``case`` 是记录所在的案例名；**扫描点的案例名是 ``<sweep_id>-<点名>``**，
     见 ``sweeps/<sweep_id>/plan.json`` 的 ``case_name``。

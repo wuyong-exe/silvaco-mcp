@@ -211,6 +211,22 @@ def _envelope_from_dict(data: dict) -> ValueEnvelope:
     return envelope
 
 
+def _resolve_input(file: str, case_dir: Path) -> Path:
+    """把信封里的输入路径解析成真实文件。
+
+    新记录存**相对案例目录**的路径；旧记录可能是绝对路径。工作区搬移后
+    绝对路径失效时退回 ``case_dir/<文件名>``——真伪仍由 sha256 兜底，
+    不会把同名但内容不同的文件当成同一份产物。
+    """
+    path = Path(file)
+    if not path.is_absolute():
+        return Path(case_dir) / path
+    if path.is_file():
+        return path
+    fallback = Path(case_dir) / path.name
+    return fallback if fallback.is_file() else path
+
+
 def record_id() -> str:
     return uuid.uuid4().hex[:12]
 
@@ -246,6 +262,7 @@ def build_agent_value(case_dir: Path, spec: dict) -> ValueEnvelope:
         )
 
     inputs: list[InputRef] = []
+    case_root = Path(case_dir).resolve()
     for item in spec.get("inputs") or []:
         reference = {"file": item} if isinstance(item, str) else dict(item)
         file_name = reference.get("file")
@@ -263,8 +280,14 @@ def build_agent_value(case_dir: Path, spec: dict) -> ValueEnvelope:
                 f"{name}: 输入 {path.name} 的 sha256 与声明不一致"
                 "（文件可能被改过或声明写错）"
             )
+        # 存相对案例目录的路径：绝对路径会把证据链绑死在本机工作区，
+        # 搬移/归档后整份记录都会因"文件不存在"降级（blind3 核查发现）
+        try:
+            stored = path.resolve().relative_to(case_root).as_posix()
+        except ValueError:
+            stored = str(path.resolve())
         inputs.append(InputRef(
-            file=str(path), sha256=actual,
+            file=stored, sha256=actual,
             signal=reference.get("signal"), note=reference.get("note"),
         ))
 
@@ -404,7 +427,7 @@ class RecordStore:
         for envelope in record.values:
             problems = []
             for ref in envelope.inputs:
-                ref_path = Path(ref.file)
+                ref_path = _resolve_input(ref.file, case_dir)
                 current = sha256_of(ref_path) if ref_path.is_file() else None
                 if current is None:
                     problems.append(f"{ref.file}: 文件不存在")

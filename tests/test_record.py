@@ -189,7 +189,7 @@ def test_agent_value_pins_input_hashes(tmp_path: Path) -> None:
     })
     assert envelope.verification == "unverified"
     assert envelope.inputs[0].sha256 == sha256_of(artifact)
-    assert envelope.inputs[0].file == str(artifact)
+    assert envelope.inputs[0].file == "post.str", "应存相对案例目录的路径"
 
 
 def test_agent_value_rejects_claimed_pass(tmp_path: Path) -> None:
@@ -221,3 +221,48 @@ def test_agent_value_rejects_bad_numbers_and_hashes(tmp_path: Path) -> None:
 def test_agent_value_requires_recipe_for_derived(tmp_path: Path) -> None:
     with pytest.raises(ContractError, match="recipe"):
         build_agent_value(tmp_path, {"name": "x", "value": 1.0})
+
+
+def test_agent_value_input_path_survives_workspace_move(tmp_path: Path) -> None:
+    """信封存相对路径：整个案例目录搬走后复验仍应通过（盲测核查发现）。"""
+    old = tmp_path / "case_old"
+    old.mkdir()
+    (old / "post.str").write_text("geometry", encoding="latin-1")
+    envelope = build_agent_value(old, {
+        "name": "x", "value": 1.0, "source": "statistic",
+        "inputs": ["post.str"],
+    })
+
+    moved = tmp_path / "case_new"
+    old.rename(moved)
+
+    store = RecordStore(tmp_path / "workspace")
+    deck = write_sample(tmp_path, "deck.in", "go athena\nquit\n")
+    record = store.create(case="c", job_id="j", deck_path=deck, simulator_app="athena")
+    record.upsert_value(envelope)
+
+    assert store.revalidate(record, moved) == []
+    assert envelope.verification == "unverified"
+
+
+def test_revalidate_legacy_absolute_path_falls_back(tmp_path: Path) -> None:
+    """旧记录是绝对路径：工作区搬移后按 case_dir/<文件名> 兜底，hash 仍校验。"""
+    old = tmp_path / "case_old"
+    old.mkdir()
+    artifact = old / "post.str"
+    artifact.write_text("geometry", encoding="latin-1")
+    envelope = ValueEnvelope(
+        name="x", value=1.0, source="statistic",
+        inputs=[InputRef(file=str(artifact), sha256=sha256_of(artifact))],
+    )
+
+    moved = tmp_path / "case_new"
+    old.rename(moved)
+
+    store = RecordStore(tmp_path / "workspace")
+    deck = write_sample(tmp_path, "deck.in", "go athena\nquit\n")
+    record = store.create(case="c", job_id="j", deck_path=deck, simulator_app="athena")
+    record.upsert_value(envelope)
+
+    assert store.revalidate(record, moved) == []
+    assert envelope.verification == "unverified"
