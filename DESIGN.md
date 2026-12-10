@@ -529,7 +529,7 @@ probe/full 差异与探针目的
 
 它至少关联：`case_id` / `job_id` / 可选 `pipeline_id` / 可选 `sweep_id` / 可选 `probe_of`。每次结果必须能回到具体 deck、具体产物与具体配方，不能只留一句自然语言总结。
 
-> **v0.7**：`sweep_id` 已由 `plan_sweep` / `run_sweep` 实际写入每份记录，不再是死字段；agent 自算值经 `record_values` 入记录时一律 `unverified`（出处 hash 钉住，输入变动自动降级 `failed`）。
+> **v0.7**：`sweep_id` 已由 `plan_sweep` / `run_sweep` 实际写入每份记录，不再是死字段；agent 自算值经 `record_values` 入记录时一律 `unverified`（出处 hash 钉住，输入变动自动降级 `failed`）。信封的 `inputs[].file` 存**相对案例目录**的路径（旧记录的绝对路径也兼容，搬移后按文件名回退），工作区搬移/归档后复验仍有效——blind3 核查发现的"绝对路径把证据链绑死在本机"问题已修。
 
 **结果契约（每个数值的信封）**：`source`（silvaco-extract / derived / statistic / analytic）、`recipe@version`、`inputs`（文件+sha256+信号码）、`params`、`assumptions`、`verification`（self-consistency-pass / analytic-pass / benchmark-pass / unverified / failed）、`residuals`。缺字段或 `derived` 无 recipe 都是构造性错误。
 
