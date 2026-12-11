@@ -1,0 +1,191 @@
+#!/usr/bin/env python
+"""能力边界闸门（gate）的机器辅助：给一份 deck，判定它落在哪个 pack、是否超界。
+
+规则见 `skills/silvaco-core/references/gate.md`。本脚本**只读 deck、只给建议**，
+不改 deck、不跑仿真。退出码：0 = allow，2 = 需要参考 deck（未验证），3 = 拒绝。
+
+用法::
+
+    python classify_request.py <deck.in>
+    python classify_request.py <deck.in> --text
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+
+SUPPORTED = {"athena", "atlas"}
+PIPELINE_SEQUENCE = ("athena", "atlas")
+
+#: extract 想算的指标 → 可替代配方（其余一律视为无替代）
+EXTRACT_RECIPES = {
+    "vt": "mos.vt.max-slope@1",
+    "vth": "mos.vt.max-slope@1",
+}
+
+#: 语料里常见的 extract 指标名（用于识别"想算什么"）
+EXTRACT_TOKENS = (
+    "vt", "vth", "tox", "xj", "bv", "gm", "isub", "conc", "thick",
+    "sheet", "rho", "doping", "width", "area", "cap",
+)
+
+#: 未验证的领域特征（命中则 R4：要参考 deck，结论标未验证）
+ATHENA_UNVERIFIED = {
+    "implant": r"(?im)^\s*implant\b",
+    "lithography": r"(?im)^\s*(illumination|layout|image|projection|pupil\.filter)\b",
+    "stress": r"(?im)^\s*(stress|stress.relax)\b",
+}
+ATLAS_UNVERIFIED = {
+    "ac": r"(?im)^\s*(solve\s+ac|ac\s)",
+    "transient": r"(?im)^\s*(solve\s+tran|transient\b|tran\s)",
+    "beam": r"(?im)^\s*beam\b",
+    "thermal": r"(?im)^\s*(thermal|heat)\b",
+    "optical": r"(?im)^\s*(optical|opto)\b",
+    "mixedmode": r"(?im)^\s*(mixedmode|circuit)\b",
+}
+
+
+def _go_targets(text: str) -> list[str]:
+    return [item.lower() for item in re.findall(r"(?im)^\s*go\s+(\w+)", text)]
+
+
+def _extract_metrics(text: str) -> list[str]:
+    metrics: list[str] = []
+    for match in re.finditer(r"(?im)^\s*extract\b[^\n]*$", text):
+        line = match.group(0)
+        named = re.search(r"\bname\s*=\s*(\w+)", line, re.I)
+        tokens = [named.group(1).lower()] if named else []
+        if not tokens:
+            tokens = [token for token in EXTRACT_TOKENS
+                      if re.search(rf"\b{re.escape(token)}\b", line, re.I)]
+        for token in tokens:
+            if token not in metrics:
+                metrics.append(token)
+    return metrics
+
+
+def classify(text: str) -> dict:
+    targets = _go_targets(text)
+    unique = list(dict.fromkeys(targets))
+    gates: list[dict] = []
+    warnings: list[str] = []
+
+    if not targets:
+        return {
+            "ok": False, "action": "reject", "gate": "G0", "script": None,
+            "reason": "deck 没有 go 语句，无法判定求解器",
+            "gates": [], "warnings": [],
+        }
+
+    # G1 求解器
+    unsupported = sorted({item for item in targets if item not in SUPPORTED})
+    if unsupported:
+        gates.append({"gate": "G1", "script": "R1",
+                      "reason": f"不支持的求解器 {unsupported}"})
+        return {
+            "ok": False, "action": "reject", "gate": "G1", "script": "R1",
+            "reason": f"请求需要 {unsupported}，本工具只支持 atlas / athena",
+            "gates": gates, "warnings": warnings,
+        }
+
+    # G4 跨求解器
+    if len(set(targets)) > 1:
+        if tuple(unique[:2]) != PIPELINE_SEQUENCE or len(unique) > 2:
+            gates.append({"gate": "G4", "script": "R1",
+                          "reason": f"段序列 {unique} 不是 athena → atlas"})
+            return {
+                "ok": False, "action": "reject", "gate": "G4", "script": "R1",
+                "reason": f"只支持 athena → atlas；收到 {unique}",
+                "gates": gates, "warnings": warnings,
+            }
+        gates.append({"gate": "G4", "script": None,
+                      "reason": "athena → atlas，走 pipeline pack"})
+        warnings.append("pipeline 只在 mos1ex01 一例上验证过；其余组合需参考 deck")
+
+    # G2 DeckBuild 语句
+    if re.search(r"(?im)^\s*extract\b", text):
+        metrics = _extract_metrics(text)
+        covered = {name: EXTRACT_RECIPES[name] for name in metrics
+                   if name in EXTRACT_RECIPES}
+        uncovered = [name for name in metrics if name not in EXTRACT_RECIPES]
+        gates.append({"gate": "G2", "script": "R2",
+                      "reason": f"extract 指标 {metrics}",
+                      "covered": covered, "uncovered": uncovered})
+        if uncovered or not metrics:
+            return {
+                "ok": False, "action": "reject", "gate": "G2", "script": "R2",
+                "reason": "extract 依赖 DeckBuild，启动器下被忽略；"
+                          f"可替代配方只覆盖 {sorted(EXTRACT_RECIPES)}",
+                "extract_metrics": metrics, "covered": covered,
+                "uncovered": uncovered, "gates": gates, "warnings": warnings,
+            }
+        warnings.append("extract 用配方替代：" + ", ".join(
+            f"{name}→{recipe}" for name, recipe in covered.items()))
+
+    if re.search(r"(?im)^\s*(loop|assign|l\.end)\b", text):
+        gates.append({"gate": "G2", "script": "R3",
+                      "reason": "原生 loop/assign 不可用（启动器下挂起）"})
+        return {
+            "ok": False, "action": "reject", "gate": "G2", "script": "R3",
+            "reason": "原生 loop/assign 不可用；改用 plan_sweep 的显式点列表",
+            "gates": gates, "warnings": warnings,
+        }
+    if re.search(r'\$["\']', text):
+        gates.append({"gate": "G2", "script": "R3",
+                      "reason": "含 DeckBuild 变量引用 $\"...\""})
+        return {
+            "ok": False, "action": "reject", "gate": "G2", "script": "R3",
+            "reason": "跨段 DeckBuild 变量不支持；显式写出取值",
+            "gates": gates, "warnings": warnings,
+        }
+
+    # G3 领域
+    solver = unique[0] if len(unique) == 1 else "athena"
+    table = ATHENA_UNVERIFIED if solver == "athena" else ATLAS_UNVERIFIED
+    hits = [name for name, pattern in table.items() if re.search(pattern, text)]
+    if hits:
+        gates.append({"gate": "G3", "script": "R4",
+                      "reason": f"未验证领域特征: {hits}"})
+        return {
+            "ok": False, "action": "require_reference", "gate": "G3", "script": "R4",
+            "reason": f"场景含未验证领域 {hits}；需要参考 deck/示例，结论标 unverified",
+            "unverified_features": hits, "gates": gates, "warnings": warnings,
+        }
+
+    gates.append({"gate": "G3", "script": None,
+                  "reason": "未命中已知未验证特征（仍需对照 COVERAGE.md）"})
+    if re.search(r"(?im)^\s*tonyplot\b", text):
+        warnings.append("tonyplot 语句会被忽略（独立模式）；出图走 read_results")
+    return {
+        "ok": True, "action": "allow", "gate": None, "script": None,
+        "solver": solver, "reason": "未命中拒绝/未验证规则",
+        "gates": gates, "warnings": warnings,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Silvaco deck 能力边界闸门")
+    parser.add_argument("deck", type=Path)
+    parser.add_argument("--text", action="store_true", help="人类可读输出")
+    args = parser.parse_args(argv)
+
+    text = args.deck.read_text(encoding="latin-1", errors="replace")
+    result = classify(text)
+    if args.text:
+        print(f"动作    {result['action']}  闸门 {result.get('gate')}  "
+              f"话术 {result.get('script')}")
+        print(f"原因    {result['reason']}")
+        for gate in result["gates"]:
+            print(f"  - {gate['gate']}: {gate['reason']}")
+        for warning in result["warnings"]:
+            print(f"  ! {warning}")
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    return {"allow": 0, "require_reference": 2, "reject": 3}[result["action"]]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

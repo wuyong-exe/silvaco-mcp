@@ -1,0 +1,46 @@
+# skills：Silvaco 领域技能包
+
+本目录是 skill 层第一版：**core 工作流 + 能力边界闸门 + 三个领域包**。
+设计依据：`DESIGN.md` §3.7 / §9；覆盖边界见 [`COVERAGE.md`](COVERAGE.md)。
+
+## 目录
+
+```
+skills/
+  COVERAGE.md                    能力覆盖登记（唯一权威边界）
+  silvaco-core/                  入口：八步工作流 + gate + 证据链 + examples 检索
+    SKILL.md
+    references/{workflow,gate,evidence,examples-search}.md
+    scripts/{find_examples.py,classify_request.py}
+  silvaco-athena-process/        工艺：氧化/刻蚀/CMP（已验证）+ implant 等（未验证）
+  silvaco-atlas-dc/              器件直流 I-V / Vt（已验证）；AC/瞬态等未验证
+  silvaco-pipeline/              仅 athena → atlas（1 例验证）
+```
+
+## 怎么加载
+
+`SKILL.md` 的 frontmatter 是 `name` + `description`，与常见 skill 格式一致。
+把需要的目录放进所用客户端的技能目录即可（复制或目录链接），**先确认客户端的
+技能路径**，不要盲目创建软链：
+
+- ZCode 插件形式的技能在插件目录下；工作区/用户级技能目录以客户端文档为准。
+- 临时使用：直接让 agent 读取 `skills/silvaco-core/SKILL.md` 及引用的 references。
+
+## 脚本
+
+两个脚本都是**独立可执行**的（不依赖 `silvaco_mcp` 包）：
+
+```bash
+python skills/silvaco-core/scripts/classify_request.py deck.in --text
+python skills/silvaco-core/scripts/find_examples.py --solver athena --statement polish
+```
+
+`classify_request.py` 退出码：0 allow / 2 require_reference / 3 reject。
+
+## 维护规则
+
+1. **COVERAGE.md 是唯一权威**：正文不得把"未验证/不支持"说成已验证。
+2. 新增"已验证"必须有锚（`tests/data`、官方 log、独立复核的盲测）与对应测试。
+3. 边界表里的语料数字标注扫描日期（当前 2026-12-11，1811 个 deck）。
+4. 未验证领域只走 R4：要求参考 deck / 示例，结论标 `unverified`。
+5. skill 只做编排与判断，不改 `src/`、不新增物理配方。

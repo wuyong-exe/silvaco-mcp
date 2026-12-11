@@ -1,0 +1,76 @@
+# 工作流细则（core）
+
+配套：`SKILL.md`、`gate.md`、`evidence.md`。所有命令在 `C:\Agent\sivalco-mcp` 下执行，
+或先 `pip install -e .` 后用 `python -m silvaco_mcp`。
+
+## 1. 识别输入
+
+- **现成 deck**：直接进入 gate；不改 deck 的语义。
+- **半成品 deck**：缺输入文件/输出语句时，先补运行所需的最小声明（不改物理）。
+- **只有需求**：先查 `COVERAGE.md`；只有"已验证"场景可以自写 deck；
+  未验证场景按 R4 要参考 deck / 示例。
+
+## 2. 能力边界闸门
+
+```bash
+python skills/silvaco-core/scripts/classify_request.py deck.in --text
+```
+
+退出码 0/2/3 分别对应 allow / require_reference / reject；判据与话术见 `gate.md`。
+
+## 3. 网格收敛（agent 的判断）
+
+产品只保证"同一扫描能跑多组网格"（`plan_sweep` 的显式点集），收敛判断由 agent 做：
+
+1. 至少跑粗/目标/细三档（或在目标档附近两档）；
+2. 关键指标（不是所有量）在加密后不再变化才算收敛；
+3. 选定的网格与比对数据写进报告的"假设声明"。
+
+反例（必须避免）：只跑一档就宣称"网格无关"；只看云图顺眼不看指标。
+
+## 4. 建计划
+
+- 单 deck：`run_deck` 直接提交。
+- 多求解器：`plan_deck` 预览 → `run_pipeline` 执行（只支持 athena→atlas）。
+- 参数扫描：`plan_sweep` + `run_sweep`（点集**必须显式给出**，不做笛卡尔积）。
+  点集示例：`[{"name": "t1.0", "params": {"time": 1.0}}, ...]`。
+
+## 5. 静态检查
+
+```bash
+python -m silvaco_mcp check deck.in
+```
+
+`error` 必须先解决；`warning` 要写进假设或修 deck；`info`（如 `tonyplot-ignored`）可忽略。
+
+## 6. 执行与产物确认
+
+- 单 deck：`python -m silvaco_mcp run deck.in --case <case> --wait`
+- 扫描：`sweep-run --sweep <id> --wait`
+- 多求解器：`plan` 后 `pipeline`
+
+**产物确认**（重要）：
+- `.str` / `.log` 必须真实存在且可解析；**运行器的 `done` 不等于产物齐全**
+  （结构输出带目录会静默丢文件，见 FORMAT §4.7）。
+- 失败时看 `stages[].diagnosis` / `stdout_tail`（v0.7 起返回）。
+
+## 7. 结果与证据
+
+```bash
+python -m silvaco_mcp results --case <case> --json
+python -m silvaco_mcp profile --case <case> --x-range 0 3 1201 --interval 0 1
+```
+
+自算指标必须入档：
+
+```bash
+python -m silvaco_mcp record --case <case> --file values.json
+```
+
+`values.json` 每条至少 `name` / `value`，并带 `inputs`（本次产出的 `.str`）与
+`params.sampling`；`verification` 只能是 `unverified`（工具会强制）。
+
+## 8. 报告
+
+报告至少含：需求→语句映射、假设声明（含网格与采样口径）、结果表、
+验证状态（`unverified` / `failed` 如实写）、未覆盖项与原因。

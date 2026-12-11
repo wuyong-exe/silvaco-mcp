@@ -3,7 +3,8 @@
 Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck、提交仿真、
 查询作业、回读结果。设计见 [DESIGN.md](DESIGN.md)。
 
-当前进度：**扫描与轮廓出口完成（v0.7）**。skill 层尚未开始。
+当前进度：**skill 层第一版（v0.8）**——core 工作流 + 能力边界闸门 + 三个领域包；
+覆盖边界见 [skills/COVERAGE.md](skills/COVERAGE.md)。
 
 ## 工具
 
@@ -149,6 +150,7 @@ src/silvaco_mcp/
   cli.py                                 命令行
 docs/FORMAT.md                            实测格式与执行链结论
 testcases/                                手动测试案例集与测试说明（worktree 验收入口）
+skills/                                   skill 层：core + 能力边界闸门 + 领域包
 ```
 
 ## 测试

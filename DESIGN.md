@@ -623,7 +623,9 @@ probe/full 差异与探针目的
 
 **验证标准**：参照 sentaurus-mcp 的 `VALIDATION.md` 做法，每个 MCP 工具记录"在哪台机器、哪个 Silvaco 版本、哪个案例上验证过"。本机基线：Windows + Silvaco Atlas 5.30.0.R + `diodeex01`（§4.3 已验证）。
 
-> **v0.7 状态**：扫描计划与执行（`plan_sweep` / `run_sweep` / `sweep_results`）与表面轮廓出口（`surface_profile`）已实现，`sweep_id` 贯通 `ExperimentRecord`；§5 skill 层仍未开始。两次 CMP 盲测暴露的"每次手写四个脚本"已收敛为"一次计划 + 一次执行 + 一次汇总"。
+> **v0.7 状态**：扫描计划与执行（`plan_sweep` / `run_sweep` / `sweep_results`）与表面轮廓出口（`surface_profile`）已实现，`sweep_id` 贯通 `ExperimentRecord`。两次 CMP 盲测暴露的"每次手写四个脚本"已收敛为"一次计划 + 一次执行 + 一次汇总"。
+
+> **v0.8 状态**：skill 层第一版落地（`skills/`）——core 八步工作流 + **能力边界闸门**（G1–G5 / R1–R5）+ `athena-process` / `atlas-dc` / `pipeline` 三个 pack；`skills/COVERAGE.md` 登记 5 个已验证场景与全部未验证/不支持项，并明确"73.9% 能启动 ≠ 能做对"。下一步是 gate 专项盲测（超界请求必须按 R1–R5 响应）。
 
 ---
 
