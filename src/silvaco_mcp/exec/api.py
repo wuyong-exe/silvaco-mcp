@@ -965,6 +965,14 @@ def surface_profile(
     except SilvacoError as error:
         return {"ok": False, "error": str(error)}
 
+    if structure_obj.dimension != 2:
+        return {
+            "ok": False,
+            "error": "1D 结构（Coord1D）没有表面轮廓概念：表面轮廓是竖直线与"
+                     "三角边求交，1D 无三角网格。请用 read_results / inspect "
+                     "读深度剖面（profile-<code>.png）",
+        }
+
     try:
         points, sampling, notes = profile_mod.sample_points(
             structure_obj, xs=xs, x_range=x_range,

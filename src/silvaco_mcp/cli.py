@@ -29,10 +29,11 @@ from .exec.api import (
 )
 from .exec.check import check_deck
 from .exec.detect import detect_silvaco
+from .exec.results import default_profile_code
 from .fields import describe_structure_code
 from .log import read_curves
 from .models import CurveSet, Structure
-from .render import render_curves, render_field, render_materials
+from .render import render_curves, render_field, render_materials, render_profile_1d
 from .structure import read_structure
 
 
@@ -230,7 +231,13 @@ def _inspect(args: argparse.Namespace) -> int:
             _print_structure_summary(payload)
         if args.png:
             try:
-                if not payload.field_codes:
+                if payload.dimension == 1:
+                    code = (
+                        args.field if args.field is not None
+                        else default_profile_code(payload)
+                    )
+                    data = render_profile_1d(payload, code)
+                elif not payload.field_codes:
                     # 纯几何结构（CMP/刻蚀终态）：没有场量可画，出材料图
                     data = render_materials(payload)
                 else:
@@ -299,11 +306,12 @@ def _curve_summary(curve_set: CurveSet) -> dict:
 
 
 def _structure_summary(structure: Structure) -> dict:
-    return {
+    summary = {
         "kind": "structure",
         "source": str(structure.source),
         "tool": structure.meta.tool,
         "version": structure.meta.version,
+        "dimension": structure.dimension,
         "nodes": structure.node_count,
         "triangles": structure.triangle_count,
         "regions": {str(k): v for k, v in sorted(structure.region_materials.items())},
@@ -312,7 +320,8 @@ def _structure_summary(structure: Structure) -> dict:
         "fields": [
             {
                 "code": code,
-                "name": describe_structure_code(code).name,
+                "name": structure.code_labels.get(code)
+                        or describe_structure_code(code).name,
                 "unit": describe_structure_code(code).unit,
                 "confidence": describe_structure_code(code).confidence,
                 "min": _finite(structure.field(code), np.min),
@@ -321,6 +330,11 @@ def _structure_summary(structure: Structure) -> dict:
             for code in structure.field_codes
         ],
     }
+    if structure.depth is not None:
+        summary["depth_range"] = [
+            float(structure.depth.min()), float(structure.depth.max())
+        ]
+    return summary
 
 
 def _finite(values: np.ndarray, reducer) -> float | None:
@@ -355,25 +369,33 @@ def _print_curve_summary(curve_set: CurveSet) -> None:
 def _print_structure_summary(structure: Structure) -> None:
     print(f"文件     {structure.source}")
     print(f"类型     structure  ({structure.meta.tool or '?'} {structure.meta.version or '?'})")
-    print(f"节点     {structure.node_count}    三角 {structure.triangle_count}")
+    if structure.dimension == 1:
+        print(f"维度     1D（Coord1D，无三角网格）  节点 {structure.node_count}")
+    else:
+        print(f"节点     {structure.node_count}    三角 {structure.triangle_count}")
     if structure.region_materials:
         regions = ", ".join(f"{k}->{v}" for k, v in sorted(structure.region_materials.items()))
         print(f"区域材料 {regions}")
     if structure.electrodes:
         print(f"电极     {', '.join(structure.electrodes)}")
-    x0, x1, y0, y1 = structure.bounds()
-    print(f"范围     x {x0:g}..{x1:g}   y {y0:g}..{y1:g}")
+    if structure.dimension == 1 and structure.depth is not None:
+        print(f"深度     0..{float(structure.depth.max()):g} um（0 在表面向下）")
+    else:
+        x0, x1, y0, y1 = structure.bounds()
+        print(f"范围     x {x0:g}..{x1:g}   y {y0:g}..{y1:g}")
+    for diagnostic in structure.diagnostics:
+        print(f"提示     {diagnostic}")
     print()
     header = f"{'码':>6}  {'名称':<32} {'单位':<9} {'可信度':<9} {'最小':>12} {'最大':>12}"
     print(header)
     print("-" * len(header))
     for code in structure.field_codes:
         spec = describe_structure_code(code)
-        values = structure.field(code)
         print(
             f"{code:>6}  {spec.name[:32]:<32} {(spec.unit or '')[:9]:<9} "
             f"{(spec.confidence or '-'):<9} "
-            f"{_fmt(_finite(values, np.min)):>12} {_fmt(_finite(values, np.max)):>12}"
+            f"{_fmt(_finite(structure.field(code), np.min)):>12} "
+            f"{_fmt(_finite(structure.field(code), np.max)):>12}"
         )
 
 

@@ -17,7 +17,7 @@ from ..fields import STRUCTURE_FIELDS
 from ..log import read_curves
 from ..metrics import recipes as recipe_mod
 from ..models import CurveSet, Structure
-from ..render import render_curves, render_field, render_materials
+from ..render import render_curves, render_field, render_materials, render_profile_1d
 from ..render.style import TONYPLOT_DPI
 from ..structure import read_structure
 from .check import parse_statements
@@ -102,6 +102,34 @@ def default_field(structure: Structure) -> int:
     return structure.field_codes[0]
 
 
+def _varies(values: np.ndarray) -> bool:
+    finite = values[np.isfinite(values)]
+    return bool(finite.size) and float(finite.max()) != float(finite.min())
+
+
+def default_profile_code(structure: Structure) -> int:
+    """1D 剖面的默认字段：掺杂类优先，不用区域索引。
+
+    优先级：**有变化**的 72（受主）/ 71（施主）→ .str 自带 Q 标签里的
+    掺杂物种（Boron/Arsenic/…，同样要求有变化）→ 第一个有变化的字段。
+    ``diffus`` 生成的 1D 结构常带一条全零的 72，照抄优先级会画出一条
+    零线（对数轴直接出不了图），所以"有变化"是硬条件。
+    """
+    for code in (72, 71):
+        if structure.has(code) and _varies(structure.field(code)):
+            return code
+    for code, label in structure.code_labels.items():
+        lowered = label.lower()
+        if any(name in lowered for name in
+               ("boron", "arsenic", "phosph", "indium", "antimony", "dopant")):
+            if structure.has(code) and _varies(structure.field(code)):
+                return code
+    for code in structure.field_codes:
+        if _varies(structure.field(code)):
+            return code
+    return structure.field_codes[0]
+
+
 def curve_metrics(curve_set: CurveSet) -> list[dict]:
     """曲线的基础统计。
 
@@ -181,7 +209,15 @@ def compute_values(
                 refs,
             ))
 
-    if structure is not None:
+    if structure is not None and structure.dimension != 2:
+        # 1D（Coord1D）：氧化/面形配方都按三角网格定义，不适用；剖面指标
+        # 由调用方用 profile1d 原语自算后 record_values（unverified）
+        if notes is not None:
+            notes.append(
+                "1D 结构：氧化类/面形配方不适用，已跳过"
+                "（剖面指标用 profile1d 原语自算）"
+            )
+    elif structure is not None:
         str_ref = InputRef(file=str(structure.source), sha256=structure_sha256 or "")
         if _has_oxidation(deck_text):
             envelopes.append(recipe_mod.run_si_consumption(structure, [str_ref]))
@@ -262,54 +298,96 @@ def collect_results(
             })
 
     if collected.structure is not None:
-        # 材料结构图：工艺仿真的主要输出形态。单材料结构（刻蚀/剥离终态）
-        # 也照样出图——形貌本身就是结果，只有轮廓/单一填充也要画出来
-        stem = collected.structure.source.stem
-        single_material = len(set(collected.structure.region_materials.values())) <= 1
-        try:
-            data = render_materials(collected.structure, dpi=dpi)
-        except (ValueError, SilvacoError) as error:
-            collected.notes.append(f"材料图出图失败: {error}")
+        if collected.structure.dimension == 1:
+            _render_profile_1d_result(collected, workspace, field_code, dpi)
         else:
-            target = workspace.results / f"materials-{stem}.png"
-            target.write_bytes(data)
-            collected.pngs.append({
-                "kind": "materials", "path": str(target), "bytes": len(data),
-                "structure": stem,
-            })
-            if single_material:
-                collected.notes.append(
-                    "单材料结构：材料图只有轮廓与单一填充（形貌即结果）"
-                )
-
-        if collected.structure.field_codes:
-            chosen_field = (
-                field_code if field_code is not None else default_field(collected.structure)
-            )
-            if chosen_field == 513:
-                if field_code is None and not collected.structure.electrodes:
-                    collected.notes.append(
-                        "默认字段：区域索引（无电极工艺结构，形貌比掺杂更可读）"
-                    )
-                else:
-                    collected.notes.append(
-                        "未发现可用的物理场量，改绘区域索引（分类色标）"
-                    )
-            try:
-                data = render_field(collected.structure, chosen_field, dpi=dpi)
-            except (ValueError, SilvacoError) as error:
-                collected.notes.append(f"云图出图失败: {error}")
-            else:
-                target = workspace.results / f"field-{chosen_field}-{stem}.png"
-                target.write_bytes(data)
-                collected.pngs.append({
-                    "kind": "field", "path": str(target), "bytes": len(data),
-                    "code": chosen_field, "structure": stem,
-                })
-        else:
-            collected.notes.append("结构里没有任何场量，无法出云图")
+            _render_structure_2d(collected, workspace, field_code, dpi)
 
     return collected
+
+
+def _render_profile_1d_result(
+    collected: Collected,
+    workspace: CaseWorkspace,
+    field_code: int | None,
+    dpi: int,
+) -> None:
+    """1D 结构：出深度剖面（不是材料图/云图）。"""
+    structure = collected.structure
+    assert structure is not None
+    if not structure.field_codes:
+        collected.notes.append("1D 结构没有任何场量，无法出剖面")
+        return
+    code = field_code if field_code is not None else default_profile_code(structure)
+    label = structure.code_labels.get(code) or f"code:{code}"
+    try:
+        data = render_profile_1d(structure, code, dpi=dpi)
+    except (ValueError, SilvacoError) as error:
+        collected.notes.append(f"1D 剖面出图失败: {error}")
+        return
+    target = workspace.results / f"profile-{code}.png"
+    target.write_bytes(data)
+    collected.pngs.append({
+        "kind": "profile", "path": str(target), "bytes": len(data),
+        "code": code, "label": label, "dimension": 1,
+    })
+    collected.notes.append(
+        f"1D 结构：输出深度剖面（字段 {code} {label}），不是材料图/云图"
+    )
+
+
+def _render_structure_2d(
+    collected: Collected,
+    workspace: CaseWorkspace,
+    field_code: int | None,
+    dpi: int,
+) -> None:
+    structure = collected.structure
+    assert structure is not None
+    # 材料结构图：工艺仿真的主要输出形态。单材料结构（刻蚀/剥离终态）
+    # 也照样出图——形貌本身就是结果，只有轮廓/单一填充也要画出来
+    stem = structure.source.stem
+    single_material = len(set(structure.region_materials.values())) <= 1
+    try:
+        data = render_materials(structure, dpi=dpi)
+    except (ValueError, SilvacoError) as error:
+        collected.notes.append(f"材料图出图失败: {error}")
+    else:
+        target = workspace.results / f"materials-{stem}.png"
+        target.write_bytes(data)
+        collected.pngs.append({
+            "kind": "materials", "path": str(target), "bytes": len(data),
+            "structure": stem,
+        })
+        if single_material:
+            collected.notes.append(
+                "单材料结构：材料图只有轮廓与单一填充（形貌即结果）"
+            )
+
+    if structure.field_codes:
+        chosen_field = field_code if field_code is not None else default_field(structure)
+        if chosen_field == 513:
+            if field_code is None and not structure.electrodes:
+                collected.notes.append(
+                    "默认字段：区域索引（无电极工艺结构，形貌比掺杂更可读）"
+                )
+            else:
+                collected.notes.append(
+                    "未发现可用的物理场量，改绘区域索引（分类色标）"
+                )
+        try:
+            data = render_field(structure, chosen_field, dpi=dpi)
+        except (ValueError, SilvacoError) as error:
+            collected.notes.append(f"云图出图失败: {error}")
+        else:
+            target = workspace.results / f"field-{chosen_field}-{stem}.png"
+            target.write_bytes(data)
+            collected.pngs.append({
+                "kind": "field", "path": str(target), "bytes": len(data),
+                "code": chosen_field, "structure": stem,
+            })
+    else:
+        collected.notes.append("结构里没有任何场量，无法出云图")
 
 
 def _relative_names(case_dir: Path, pattern: str) -> list[str]:
@@ -355,11 +433,18 @@ def summarize(collected: Collected, case_dir: Path) -> dict:
     if collected.structure is not None:
         payload["structure"] = {
             "source": str(collected.structure.source),
+            "dimension": collected.structure.dimension,
             "nodes": collected.structure.node_count,
             "triangles": collected.structure.triangle_count,
             "electrodes": dict(collected.structure.electrodes),
             "fields": [
-                {"code": code} for code in collected.structure.field_codes
+                {"code": code, "label": collected.structure.code_labels.get(code)}
+                for code in collected.structure.field_codes
             ],
         }
+        if collected.structure.depth is not None:
+            depth = collected.structure.depth
+            payload["structure"]["depth_range"] = [
+                float(depth.min()), float(depth.max())
+            ]
     return payload
