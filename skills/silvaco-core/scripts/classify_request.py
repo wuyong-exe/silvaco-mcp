@@ -123,11 +123,11 @@ def classify(text: str) -> dict:
         if tuple(unique[:2]) != PIPELINE_SEQUENCE or len(unique) > 2:
             gates.append({"gate": "G4", "script": "R6",
                           "reason": f"段序列 {unique} 不是 athena → atlas"})
-            return {
+            return _attach_domain({
                 "ok": False, "action": "reject", "gate": "G4", "script": "R6",
                 "reason": f"只支持 athena → atlas 的段序；收到 {unique}",
                 "gates": gates, "warnings": warnings,
-            }
+            }, "both", text)
         gates.append({"gate": "G4", "script": None,
                       "reason": "athena → atlas，走 pipeline pack"})
         warnings.append("pipeline 只在 mos1ex01 一例上验证过；其余组合需参考 deck")

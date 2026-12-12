@@ -155,3 +155,16 @@ def test_gate_r6_wording_exists() -> None:
     assert "R6 段序不支持" in text
     assert "reject 的边界" in text
     assert "两个工具都要跑" in text
+
+
+def test_gate_g4_rejection_also_reports_unverified_domains() -> None:
+    """G4 拒绝时也要一并告知同时命中的未验证领域（核查可选打磨项）。"""
+    result = classify_request.classify(
+        "go atlas\nsolve init\nquit\n"
+        "go athena\nimplant boron dose=1e13\nquit\n"
+    )
+    assert result["action"] == "reject"
+    assert result["gate"] == "G4"
+    assert result["script"] == "R6"
+    assert "implant" in result.get("also_unverified", [])
+    assert any("同时含未验证领域" in warning for warning in result["warnings"])
