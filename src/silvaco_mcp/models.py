@@ -106,6 +106,11 @@ class Structure:
     fields: Mapping[int, np.ndarray]  # 码 → (N,)
     node_materials: np.ndarray
     diagnostics: tuple[str, ...] = ()
+    # 1D（Athena Coord1D）：无三角网格，depth 是深度轴（µm，0 在表面向下）
+    dimension: int = 2
+    depth: np.ndarray | None = None
+    # .str 自带 Q 记录的码→名称（文件自述，不是我们的码表）
+    code_labels: Mapping[int, str] = field(default_factory=dict)
 
     @property
     def node_count(self) -> int:

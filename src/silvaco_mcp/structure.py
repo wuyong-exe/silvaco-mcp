@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +30,8 @@ from .ssf import (
 _MAGNITUDE_RTOL = 2e-3
 #: 绝对容差取全局最大幅值的一个极小比例，避免小量级场量被误判
 _MAGNITUDE_ATOL_FRACTION = 1e-6
+#: ``Q <code> <n> <name> ...``，name 可能是单 token 或引号包起来的多词
+_Q_NAME = re.compile(r'^Q\s+\d+\s+\d+\s+(?:"([^"]*)"|(\S+))')
 
 
 def read_structure(path: Path | str) -> Structure:
@@ -45,6 +48,8 @@ def read_structure(path: Path | str) -> Structure:
     region_materials: dict[int, int] = {}
     electrodes: dict[str, int] = {}
     diagnostics: list[str] = []
+    code_labels: dict[int, str] = {}
+    skipped_sentinels = 0
 
     for record in iter_records(source):
         kind = record.kind
@@ -69,6 +74,19 @@ def read_structure(path: Path | str) -> Structure:
             triangles_raw.append(
                 (int(tokens[2]), int(tokens[3]), int(tokens[4]))
             )
+        elif kind == "Q":
+            # .str 自带码→名称（文件自述）；格式 Q <code> <n> "<name>" ...
+            tokens = record.tokens
+            if tokens:
+                try:
+                    label_code = int(tokens[0])
+                except ValueError:
+                    label_code = None
+                if label_code is not None:
+                    match = _Q_NAME.match(record.raw)
+                    name = (match.group(1) or match.group(2)) if match else ""
+                    if name:
+                        code_labels[label_code] = name
         elif kind == "s":
             codes = parse_counted_codes(record, source, strict=False)
             stated = declared_count(record)
@@ -83,7 +101,14 @@ def read_structure(path: Path | str) -> Structure:
                 raise FormatError("n 记录字段不足", path=source,
                                   line_no=record.line_no, line=record.raw)
             node_id = int(tokens[0])
-            node_material[node_id] = int(tokens[1])
+            material = int(tokens[1])
+            # 气侧/界面会追加一条同 id 的 material 0 + -1022 哨兵记录；
+            # 它跟在实体记录之后，不能让哨兵覆盖实体节点的材料与场量
+            if (node_id in node_values and material == 0
+                    and node_material.get(node_id, 0) != 0):
+                skipped_sentinels += 1
+                continue
+            node_material[node_id] = material
             try:
                 node_values[node_id] = tuple(float(item) for item in tokens[2:])
             except ValueError:
@@ -101,7 +126,15 @@ def read_structure(path: Path | str) -> Structure:
                 except ValueError:
                     pass
 
-    if not coordinates or not triangles_raw:
+    is_1d = any("Coord1D" in comment for comment in comments)
+
+    if not coordinates:
+        raise NotStructureFile(
+            source,
+            first_line=first_line(source),
+            detail="缺少 c 坐标记录",
+        )
+    if not triangles_raw and not is_1d:
         raise NotStructureFile(
             source,
             first_line=first_line(source),
@@ -134,7 +167,22 @@ def read_structure(path: Path | str) -> Structure:
 
     node_ids = np.array(sorted(coordinates), dtype=np.int64)
     id_to_index = {node_id: index for index, node_id in enumerate(node_ids)}
-    xy = np.array([coordinates[node_id] for node_id in node_ids], dtype=float)
+    depth: np.ndarray | None = None
+    if is_1d:
+        depth = np.array(
+            [coordinates[node_id][1] for node_id in node_ids], dtype=float
+        )
+        # 唯一自变量放 x，y 置 0 占位；下游靠 dimension 判定，不靠 y 恒为 0 猜
+        xy = np.column_stack([depth, np.zeros_like(depth)])
+        if skipped_sentinels:
+            diagnostics.append(
+                f"忽略 {skipped_sentinels} 条 material 0 的重复 n 记录（气侧哨兵）"
+            )
+        diagnostics.append(
+            "1D 结构（Coord1D）：无三角网格；surface_profile 不适用"
+        )
+    else:
+        xy = np.array([coordinates[node_id] for node_id in node_ids], dtype=float)
 
     code_count = len(codes)
     for node_id, values in node_values.items():
@@ -155,16 +203,19 @@ def read_structure(path: Path | str) -> Structure:
         [node_material.get(node_id - 1, 0) for node_id in node_ids], dtype=np.int32
     )
 
-    try:
-        triangles = np.array(
-            [[id_to_index[a], id_to_index[b], id_to_index[c]]
-             for a, b, c in triangles_raw],
-            dtype=np.int32,
-        )
-    except KeyError as exc:
-        raise FormatError(
-            f"t 记录引用了不存在的节点 id {exc.args[0]}", path=source
-        ) from None
+    if triangles_raw:
+        try:
+            triangles = np.array(
+                [[id_to_index[a], id_to_index[b], id_to_index[c]]
+                 for a, b, c in triangles_raw],
+                dtype=np.int32,
+            )
+        except KeyError as exc:
+            raise FormatError(
+                f"t 记录引用了不存在的节点 id {exc.args[0]}", path=source
+            ) from None
+    else:
+        triangles = np.empty((0, 3), dtype=np.int32)
 
     structure = Structure(
         meta=build_meta(tool, comments),
@@ -179,6 +230,9 @@ def read_structure(path: Path | str) -> Structure:
         fields=fields,
         node_materials=node_materials,
         diagnostics=tuple(diagnostics),
+        dimension=1 if is_1d else 2,
+        depth=depth,
+        code_labels=code_labels,
     )
     _check_magnitudes(structure)
     return structure
