@@ -27,6 +27,7 @@
 | — | `loop` / `assign` / `l.end` | **不支持** | — | — | 改用 `plan_sweep` 显式点集 |
 | — | devedit / victory / mocasim / quest / clever / smartspice 等 | **不支持** | — | — | 语料约 300 deck |
 | — | 3D 结构（Victory/Devedit 3D） | **不支持** | — | — | 解析层只验过 2D SSF |
+| — | **1D 结构（Athena `Coord1D`）** | **不支持** | — | — | 2026-12-12 实测：`andfex09` / `aniiex04` 等 implant/diffusion 示例输出 1D `.str`（无 `t` 三角记录），解析层要求 `c/t` 网格；implant/diffusion pack 需先扩 1D 支持 |
 
 ## 语料基线（供 gate 引用）
 
