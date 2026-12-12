@@ -48,7 +48,8 @@ python skills/silvaco-core/scripts/classify_request.py <deck.in> --text
 | 工艺 → 器件两段 | `silvaco-pipeline` |
 
 pack 里写清支持的语句/分析、必需产物、指标定义、验证锚、已知坑、超出范围怎么办。
-未验证领域（如 implant、AC/transient）一律按 R4 要参考 deck，并标 `unverified`。
+只有单例验证或未验证的领域（如 implant、AC/transient）一律按 R4 要参考 deck，
+并标 `unverified`。
 
 ## 3. 找示例
 

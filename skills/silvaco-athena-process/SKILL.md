@@ -10,7 +10,10 @@ description: Silvaco Athena 工艺仿真（沉积/刻蚀/氧化/扩散/抛光）
 ## 适用范围
 
 - **已验证**：热氧化、湿法/干法刻蚀、CMP 软抛光（见 `skills/COVERAGE.md`）。
-- **未验证**（R4，要参考 deck）：`implant`、光刻（illumination/layout/image/…）、`stress`。
+- **单例验证**（仍按 R4 要参考 deck）：`implant` / `diffus` 的 **1D 产物**
+  （官方 aniiex04 剖面 3.4e-6、andfex09 剂量守恒；见 `tests/test_profile1d_e2e.py`）。
+- **未验证**（R4，要参考 deck）：任意写法的 `implant`（bca/monte/损伤、倾斜注入）、
+  光刻（illumination/layout/image/…）、`stress`。
 - **不支持**（R1/R2/R3）：非 athena 求解器、`extract`（除 vt/vth）、`loop`/`assign`。
 
 ## 支持语句（第一版）

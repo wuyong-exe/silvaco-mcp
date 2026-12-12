@@ -3,7 +3,7 @@
 本文件是 skill 层**唯一权威**的能力边界。任何 skill 正文不得把这里标"未验证/不支持"的
 内容说成已验证。
 
-- 更新日期：2026-12-11
+- 更新日期：2026-12-12
 - 语料基线：本机 `C:\sedatools\examples` 的 1811 个 `.in`（2026-12-11 扫描）
 - 维护规则：每扩一个领域加一行；新增"已验证"必须有锚（tests/data、官方 log、或独立复核的盲测）
   与对应测试；没有锚的只能标"未验证"。
@@ -13,7 +13,8 @@
 | athena-process | 热氧化（鸟嘴） | **已验证** | `tests/data/birdbeak_benchmark.json`（tol 0.012；消耗比 0.452 vs 0.44） | `tests/test_benchmark.py` | 用户 deck + 手动 TonyPlot 复盘 |
 | athena-process | 刻蚀（湿法/RIE） | **已验证** | 07keshi 9 张手动 TonyPlot 参考图；9/9 `.str` 逐字节一致 | testing 分支 `testcases/07keshi/` | 纯几何 `.str` |
 | athena-process | CMP 软抛光 | **已验证** | blind3 独立核查 120/120；重跑闸门 12/12 | testing 分支 `testcases/blind3/` | 证据链覆盖率 60/60 |
-| athena-process | 注入（`implant`） | **未验证** | 参考 deck + 人工复核 | — | 语料 432 deck；含 bca/monte 变体 |
+| athena-process | 注入（`implant`） | **部分验证（1 例）** | `aniiex04` 同 deck 重跑 vs 官方 `aniiex04_1.dat`：逐点最大相对差 3.4e-6；剂量积分 9.99975e12 vs 声明 1e13 | `tests/test_profile1d_e2e.py` | 语料 432 deck；只验单次注入 + 1D 产物；bca/monte 变体未验 |
+| athena-process | 扩散（`diffus`） | **部分验证（1 例）** | `andfex09`：砷剂量积分 2.93e15 vs 声明 3e15（±10%），两步扩散产物可解析/可出剖面 | `tests/test_profile1d_e2e.py` | 语料 404 deck；无官方数值剖面锚，只验守恒与可读性 |
 | athena-process | 光刻（illumination/layout/…） | **未验证** | 参考 deck + 人工复核 | — | 语料约 60 deck |
 | athena-process | 应力（stress） | **未验证** | 参考 deck + 人工复核 | — | 语料 28 deck |
 | atlas-dc | diode I-V | **已验证** | `diode.ideality@1` 解析自证 | `tests/test_recipes.py` | 低注入区适用 |
@@ -27,7 +28,7 @@
 | — | `loop` / `assign` / `l.end` | **不支持** | — | — | 改用 `plan_sweep` 显式点集 |
 | — | devedit / victory / mocasim / quest / clever / smartspice 等 | **不支持** | — | — | 语料约 300 deck |
 | — | 3D 结构（Victory/Devedit 3D） | **不支持** | — | — | 解析层只验过 2D SSF |
-| — | **1D 结构（Athena `Coord1D`）** | **不支持** | — | — | 2026-12-12 实测：`andfex09` / `aniiex04` 等 implant/diffusion 示例输出 1D `.str`（无 `t` 三角记录），解析层要求 `c/t` 网格；implant/diffusion pack 需先扩 1D 支持 |
+| — | **1D 结构（Athena `Coord1D`）** | **已验证** | `aniiex04_1.str` 解析 + 官方 `.dat` 剖面锚（3.4e-6）；`tests/fixtures/profile1d.ssf` 手算剂量/结深 | `tests/test_profile1d.py`、`tests/test_profile1d_e2e.py` | 无三角网格；`surface_profile` 明确拒绝，出口是 `profile-<code>.png` + `metrics/profile1d` 原语（峰/剂量/结深，结果 unverified） |
 
 ## 语料基线（供 gate 引用）
 

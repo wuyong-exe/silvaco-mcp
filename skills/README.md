@@ -12,7 +12,7 @@ skills/
     SKILL.md
     references/{workflow,gate,evidence,examples-search}.md
     scripts/{find_examples.py,classify_request.py}
-  silvaco-athena-process/        工艺：氧化/刻蚀/CMP（已验证）+ implant 等（未验证）
+  silvaco-athena-process/        工艺：氧化/刻蚀/CMP（已验证）+ implant/diffus 的 1D 产物（1 例验证）；其它未验证
   silvaco-atlas-dc/              器件直流 I-V / Vt（已验证）；AC/瞬态等未验证
   silvaco-pipeline/              仅 athena → atlas（1 例验证）
 ```

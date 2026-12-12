@@ -24,6 +24,9 @@
 - athena：`implant`、`illumination`/`layout`/`image`/`projection`/`pupil.filter`、`stress`
 - atlas：`solve ac`、`solve tran`/`transient`、`beam`、`thermal`、`optical`、`mixedmode`
 
+> `implant` / `diffus` 已有 1 例官方 deck 的执行 + 1D 剖面锚（aniiex04、andfex09），
+> 但那只覆盖"参考 deck 能跑、产物能读"；**新写注入 deck** 仍按 G3 → R4。
+
 ## 话术（超界时说什么）
 
 **R1 求解器不支持**
