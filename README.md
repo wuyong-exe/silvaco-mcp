@@ -19,7 +19,7 @@ Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck�
 | `record_values` | 把 agent 自算的派生值写入实验记录（只允许 `unverified`，输入文件 hash 入档） | 写记录（不执行仿真） |
 | `plan_sweep` | 从基准 deck + **显式点集**生成逐点 deck 与计划（改写全记录，输出名改纯文件名） | 写 `sweeps/<id>/` |
 | `run_sweep` | 按计划逐点提交，每点一份记录、共用 `sweep_id`；失败策略与预算显式 | 起进程、占算力 |
-| `surface_profile` | 结构表面轮廓 h(x) + 区间统计（**数学原语，不是物理指标**；采样口径必填） | 写动轮廓 CSV 到案例目录 |
+| `surface_profile` | 结构表面轮廓 h(x) + 区间统计（**数学原语，不是物理指标**；采样口径必填；1D 结构显式拒绝） | 写动轮廓 CSV 到案例目录 |
 | `sweep_results` | 扫描结果矩阵（点 × 指标，逐格带 `verification`） | 写 `matrix.csv` |
 
 资源：`silvaco://install`、`silvaco://config`。
@@ -62,6 +62,10 @@ deck 与产物的 sha256、作业关联、派生值信封。每个派生值携�
   `finished at`，**Athena 什么都不打印**，所以不能靠"有没有 `finished at`"判断。
 - **`-exit-code`、`-WV/-WVs` 在本机不可用**（会去找不存在的 `x86_64-windows`），
   版本枚举改为扫描 `lib/<app>/*`。
+- **1D 结构（Athena `Coord1D`）支持深度剖面，不支持表面轮廓**。
+  1D `.str` 没有三角网格，`read_results` / `inspect --png` 出
+  `profile-<code>.png`（深度-浓度曲线），`surface_profile` 会显式拒绝并说明原因；
+  峰/剂量/结深等用 `metrics/profile1d` 的数学原语自算后 `record_values`（unverified）。
 - 超时默认**不杀进程**（避免脏状态），只放弃结果；需要终止请用 `cancel_job`。
 
 ## 安装
