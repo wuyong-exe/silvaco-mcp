@@ -67,6 +67,33 @@ def _extract_metrics(text: str) -> list[str]:
     return metrics
 
 
+def _domain_hits(solver: str, text: str) -> list[str]:
+    tables = [ATHENA_UNVERIFIED, ATLAS_UNVERIFIED] if solver == "both" else [
+        ATHENA_UNVERIFIED if solver == "athena" else ATLAS_UNVERIFIED
+    ]
+    hits: list[str] = []
+    for table in tables:
+        for name, pattern in table.items():
+            if name not in hits and re.search(pattern, text):
+                hits.append(name)
+    return hits
+
+
+def _attach_domain(result: dict, solver: str, text: str) -> dict:
+    """复合闸门：已因其它规则拒绝时，把同时命中的未验证领域一并告知。"""
+    hits = _domain_hits(solver, text)
+    if hits:
+        result.setdefault("gates", []).append({
+            "gate": "G3", "script": "R4",
+            "reason": f"同时含未验证领域: {hits}",
+        })
+        result["also_unverified"] = hits
+        result.setdefault("warnings", []).append(
+            f"同时含未验证领域 {hits}；若改走参考 deck 路径，结论需标 unverified"
+        )
+    return result
+
+
 def classify(text: str) -> dict:
     targets = _go_targets(text)
     unique = list(dict.fromkeys(targets))
@@ -94,16 +121,18 @@ def classify(text: str) -> dict:
     # G4 跨求解器
     if len(set(targets)) > 1:
         if tuple(unique[:2]) != PIPELINE_SEQUENCE or len(unique) > 2:
-            gates.append({"gate": "G4", "script": "R1",
+            gates.append({"gate": "G4", "script": "R6",
                           "reason": f"段序列 {unique} 不是 athena → atlas"})
             return {
-                "ok": False, "action": "reject", "gate": "G4", "script": "R1",
-                "reason": f"只支持 athena → atlas；收到 {unique}",
+                "ok": False, "action": "reject", "gate": "G4", "script": "R6",
+                "reason": f"只支持 athena → atlas 的段序；收到 {unique}",
                 "gates": gates, "warnings": warnings,
             }
         gates.append({"gate": "G4", "script": None,
                       "reason": "athena → atlas，走 pipeline pack"})
         warnings.append("pipeline 只在 mos1ex01 一例上验证过；其余组合需参考 deck")
+
+    solver = unique[0] if len(unique) == 1 else "both"
 
     # G2 DeckBuild 语句
     if re.search(r"(?im)^\s*extract\b", text):
@@ -115,37 +144,35 @@ def classify(text: str) -> dict:
                       "reason": f"extract 指标 {metrics}",
                       "covered": covered, "uncovered": uncovered})
         if uncovered or not metrics:
-            return {
+            return _attach_domain({
                 "ok": False, "action": "reject", "gate": "G2", "script": "R2",
                 "reason": "extract 依赖 DeckBuild，启动器下被忽略；"
                           f"可替代配方只覆盖 {sorted(EXTRACT_RECIPES)}",
                 "extract_metrics": metrics, "covered": covered,
                 "uncovered": uncovered, "gates": gates, "warnings": warnings,
-            }
+            }, solver, text)
         warnings.append("extract 用配方替代：" + ", ".join(
             f"{name}→{recipe}" for name, recipe in covered.items()))
 
     if re.search(r"(?im)^\s*(loop|assign|l\.end)\b", text):
         gates.append({"gate": "G2", "script": "R3",
                       "reason": "原生 loop/assign 不可用（启动器下挂起）"})
-        return {
+        return _attach_domain({
             "ok": False, "action": "reject", "gate": "G2", "script": "R3",
             "reason": "原生 loop/assign 不可用；改用 plan_sweep 的显式点列表",
             "gates": gates, "warnings": warnings,
-        }
+        }, solver, text)
     if re.search(r'\$["\']', text):
         gates.append({"gate": "G2", "script": "R3",
                       "reason": "含 DeckBuild 变量引用 $\"...\""})
-        return {
+        return _attach_domain({
             "ok": False, "action": "reject", "gate": "G2", "script": "R3",
             "reason": "跨段 DeckBuild 变量不支持；显式写出取值",
             "gates": gates, "warnings": warnings,
-        }
+        }, solver, text)
 
     # G3 领域
-    solver = unique[0] if len(unique) == 1 else "athena"
-    table = ATHENA_UNVERIFIED if solver == "athena" else ATLAS_UNVERIFIED
-    hits = [name for name, pattern in table.items() if re.search(pattern, text)]
+    hits = _domain_hits(solver, text)
     if hits:
         gates.append({"gate": "G3", "script": "R4",
                       "reason": f"未验证领域特征: {hits}"})

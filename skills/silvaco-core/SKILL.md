@@ -10,9 +10,11 @@ description: 用 silvaco-mcp 做 Silvaco TCAD 仿真的核心工作流（需求�
 ## 0. 先读能力边界
 
 1. 读 `skills/COVERAGE.md`：只有"已验证"的 5 个场景可以标已验证，其余是"未验证/不支持"。
-2. 有 deck 时先跑机器闸门（只读、不改 deck）：
+2. 有 deck 时先跑机器闸门（只读、不改 deck）。**两个工具都要跑**——`check_deck`
+   不扫 `extract`，`classify_request.py` 才扫：
 
 ```bash
+python -m silvaco_mcp check <deck.in>
 python skills/silvaco-core/scripts/classify_request.py <deck.in> --text
 # 退出码：0 allow / 2 require_reference / 3 reject
 ```

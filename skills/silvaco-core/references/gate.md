@@ -5,13 +5,19 @@
 
 ## 判定顺序（按序，命中即停）
 
+顺序与 `classify_request.py` 一致：**结构性问题（求解器/段序）先于语句与领域**。
+
 | 闸门 | 判据 | 机器判据（现有） |
 |---|---|---|
 | G1 求解器 | 请求涉及的求解器 ∉ {atlas, athena} | `check_deck` 的 `unsupported-simulator` |
+| G4 跨求解器 | 段序列不是 athena → atlas | `check_deck` 的 `multi-simulator` |
 | G2 DeckBuild 语句 | 依赖 `extract` / `loop` / `assign` / `l.end` / `$"var"` | `deckbuild-loop`(info)；extract 需脚本扫描 |
 | G3 领域 | 落在 pack 的"未验证"清单 | `COVERAGE.md` + 本文特征表 |
-| G4 跨求解器 | 段序列不是 athena → atlas | `check_deck` 的 `multi-simulator` |
 | G5 指标 | 要报的指标无配方、也无法用原语表达 | 人工对照 4 个配方 |
+
+> **复合闸门**：一个请求可以同时命中多条（例如 `loop` + `implant`）。
+> 首要动作按顺序取第一条；**其余命中要一并告知**，不能只报一条让用户以为没有别的问题。
+> `classify_request.py` 会用 `also_unverified` 列出同时命中的未验证领域。
 
 ### G3 未验证特征（出现即 R4）
 
@@ -45,6 +51,28 @@
 > `<指标>` 没有内置配方，我不会编。我能给原始事实（`read_results` 曲线/云图、
 > `surface_profile` 轮廓），你按定义算后 `record_values` 入档（unverified）；
 > "通过"只留给能机器复算的配方。
+
+**R6 段序不支持**
+> 这个 deck 的段序是 `<序列>`。本工具只支持 **athena → atlas**（启动器一次只能跑一个工具，
+> 升级/回退到工艺段这类顺序没有验证过）。我不能把它"拼一下"直接跑。
+> 你可以：① 把 deck 拆成两条独立流程分别执行（器件段单独跑、工艺段单独跑）；
+> ② 提供一份段序为 athena → atlas 的等价 deck，我按 pipeline 执行。
+
+## reject 的边界
+
+- reject 针对**请求目标**（比如"用 extract 求 tox"），不等于"任何与这个 deck 相关的操作都不能做"。
+- 若用户明确选择替代路径（如 R2 的"给原始事实、你自己算"），可以运行**用户既有的 deck**
+  来产出原始事实；这需要在回复里写清"这是替代路径、只给原始事实、派生值 unverified"。
+- 不得以"反正要跑 deck"为由，自行改写 deck 去实现被拒绝的目标。
+
+## 两个工具都要跑
+
+`check_deck` 与 `classify_request.py` **互补**：
+
+- `check_deck` 覆盖求解器/段序/loop 等结构问题，但**不扫描 `extract`**；
+- `classify_request.py` 覆盖 extract 与未验证领域。
+
+只跑一个会漏闸门。标准第一步是**两个都跑**，再把结论合并（冲突时以更严格者为准）。
 
 ## 放行时也要记录
 

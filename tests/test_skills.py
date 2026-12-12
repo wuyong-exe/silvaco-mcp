@@ -33,7 +33,7 @@ find_examples = _load("find_examples")
         ("go athena\nimplant boron dose=1e13 energy=30\nquit\n",
          "require_reference", "R4"),
         ("go atlas\nsolve ac freq=1e6\nquit\n", "require_reference", "R4"),
-        ("go atlas\nmesh\nquit\ngo athena\nquit\n", "reject", "R1"),
+        ("go atlas\nmesh\nquit\ngo athena\nquit\n", "reject", "R6"),
         ("go atlas\nmesh\nregion num=1 silicon\nsolve init\nquit\n",
          "allow", None),
     ],
@@ -127,3 +127,31 @@ def test_coverage_lists_the_five_validated_scenarios() -> None:
     for scenario in ("热氧化", "刻蚀", "CMP", "diode I-V", "MOS Id-Vg"):
         assert scenario in text
     assert "未验证" in text and "不支持" in text
+
+
+def test_gate_composite_reports_secondary_hits() -> None:
+    """复合闸门：loop 拒绝时，同时命中的 implant 要一并告知。"""
+    result = classify_request.classify(
+        "go athena\nloop steps=3\nassign name=d n=1e13\nimplant boron dose=1e13\nl.end\nquit\n"
+    )
+    assert result["action"] == "reject"
+    assert result["script"] == "R3"
+    assert "implant" in result.get("also_unverified", [])
+    assert any("同时含未验证领域" in warning for warning in result["warnings"])
+
+
+def test_gate_structural_gate_precedes_statement_gate() -> None:
+    """判定顺序：段序（G4）先于语句（G2）。"""
+    result = classify_request.classify(
+        "go atlas\nsolve init\nquit\ngo athena\nloop steps=2\nl.end\nquit\n"
+    )
+    assert result["action"] == "reject"
+    assert result["gate"] == "G4"
+    assert result["script"] == "R6"
+
+
+def test_gate_r6_wording_exists() -> None:
+    text = (SKILLS / "silvaco-core" / "references" / "gate.md").read_text(encoding="utf-8")
+    assert "R6 段序不支持" in text
+    assert "reject 的边界" in text
+    assert "两个工具都要跑" in text

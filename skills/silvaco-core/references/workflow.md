@@ -13,10 +13,13 @@
 ## 2. 能力边界闸门
 
 ```bash
+python -m silvaco_mcp check deck.in
 python skills/silvaco-core/scripts/classify_request.py deck.in --text
 ```
 
-退出码 0/2/3 分别对应 allow / require_reference / reject；判据与话术见 `gate.md`。
+两个工具**互补**：`check_deck` 不扫 `extract`，`classify_request.py` 覆盖 extract 与
+未验证领域；只跑一个会漏。退出码 0/2/3 对应 allow / require_reference / reject；
+复合闸门以第一条为首要动作，其余命中要一并告知。判据与话术见 `gate.md`。
 
 ## 3. 网格收敛（agent 的判断）
 
