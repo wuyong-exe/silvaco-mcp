@@ -391,8 +391,9 @@ def _print_structure_summary(structure: Structure) -> None:
     print("-" * len(header))
     for code in structure.field_codes:
         spec = describe_structure_code(code)
+        name = structure.code_labels.get(code) or spec.name
         print(
-            f"{code:>6}  {spec.name[:32]:<32} {(spec.unit or '')[:9]:<9} "
+            f"{code:>6}  {name[:32]:<32} {(spec.unit or '')[:9]:<9} "
             f"{(spec.confidence or '-'):<9} "
             f"{_fmt(_finite(structure.field(code), np.min)):>12} "
             f"{_fmt(_finite(structure.field(code), np.max)):>12}"
