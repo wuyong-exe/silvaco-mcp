@@ -328,17 +328,23 @@ def collect_results(
             try:
                 default_x, default_y = default_xy(collected.curves)
             except ValueError as error:
-                collected.notes.append(f"曲线出图跳过: {error}")
                 default_x = default_y = None
-                if chosen_x is not None and not chosen_y:
-                    # 调用方显式给了横轴：纵轴退回电流码，不再依赖时间轴
-                    chosen_y = tuple(
-                        code for code in _CURRENT_CODES
-                        if code in collected.curves.codes
-                    ) or tuple(
-                        code for code in collected.curves.codes
-                        if code != chosen_x
-                    )[:2]
+                if chosen_x is not None:
+                    # 显式横轴仍可出图：不要报"跳过"，如实说明默认横轴被拒
+                    collected.notes.append(
+                        f"默认横轴被拒（{error}）；已按显式 x_code={chosen_x} 出图"
+                    )
+                    if not chosen_y:
+                        # 纵轴退回电流码，不再依赖时间轴
+                        chosen_y = tuple(
+                            code for code in _CURRENT_CODES
+                            if code in collected.curves.codes
+                        ) or tuple(
+                            code for code in collected.curves.codes
+                            if code != chosen_x
+                        )[:2]
+                else:
+                    collected.notes.append(f"曲线出图跳过: {error}")
             if default_x is not None:
                 chosen_x = chosen_x if chosen_x is not None else default_x
                 chosen_y = chosen_y or default_y

@@ -143,6 +143,9 @@ def test_explicit_x_renders_suspected_transient(tmp_path: Path) -> None:
     png = next(item for item in collected.pngs if item["kind"] == "curves")
     assert png["x_code"] == 2
     assert png["y_codes"] == [20, 21]
+    # 显式横轴出图成功时，note 不能再说"跳过"
+    assert any("已按显式 x_code=2 出图" in note for note in collected.notes)
+    assert not any("曲线出图跳过" in note for note in collected.notes)
 
 
 def test_collect_results_refuses_default_axis_for_suspected_transient(
