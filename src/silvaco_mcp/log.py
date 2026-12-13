@@ -7,6 +7,7 @@ Atlas 的 SSF 曲线日志结构：``p`` 声明列码，``d`` 行给出数值。
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -29,11 +30,18 @@ from .ssf import (
 _O_INDEX_OFFSET = 2999
 
 
-def read_curves(path: Path | str) -> CurveSet:
+def read_curves(
+    path: Path | str,
+    *,
+    deck_text: str | None = None,
+) -> CurveSet:
     """读取一个 Atlas SSF ``.log`` 文件。
 
     非曲线文件（无 ``p`` 记录）抛 :class:`NotCurveFile`；
     有声明但无有效数据抛 :class:`EmptyDataError`。
+
+    ``deck_text`` 可选：给了就用它判定 ``analysis``（瞬态关键字）；
+    外部产物的调用方往往只有 ``.log``，此时退回码族判定。
     """
     source = Path(path)
     tool: str | None = None
@@ -145,7 +153,7 @@ def read_curves(path: Path | str) -> CurveSet:
             )
         )
 
-    analysis, frequency_code, analysis_note = _detect_analysis(codes)
+    analysis, frequency_code, analysis_note = _detect_analysis(codes, deck_text)
     if analysis_note:
         diagnostics.append(analysis_note)
 
@@ -163,15 +171,38 @@ def read_curves(path: Path | str) -> CurveSet:
     )
 
 
+def _deck_is_transient(deck_text: str) -> bool:
+    """deck 是否含时间步进语句（注释行排除）。
+
+    关键字来自实测语料 242 个 deck：``tfinal`` / ``tstep`` / ``transient`` /
+    ``tstop`` / ``ramptime``。只扫前三个会漏 180 个（``tstop``/``ramptime``）。
+    """
+    for line in deck_text.splitlines():
+        line = line.split("#", 1)[0]
+        if re.search(r"\b(tfinal|tstep|tstop|ramptime|transient)\b", line,
+                     re.IGNORECASE):
+            return True
+    return False
+
+
 def _detect_analysis(
     codes: tuple[int, ...],
+    deck_text: str | None,
 ) -> tuple[str, int | None, str | None]:
-    """按码族判定分析类型。
+    """判定分析类型（文件证据优先）。
 
-    - 有已确认的 S/Y 参数码 → ``ac``（频点码 40 存在时一并记录）
-    - 只有码 40（频点/波长轴）没有 S/Y → ``unknown``，不猜 ac/dc：
-      语料里 harmonic balance、ss.phot 也用 40 做频率轴
-    - 其余 → ``dc``
+    1. 有已确认的 S/Y 参数码 → ``ac``
+    2. 码 61（Time）→ ``transient``：实测瞬态日志全部含 61
+       （ganfetex09 / optoex03 / thermalex08 / mos2ex01_t_tr /
+       bjtex09_tr 等）；瞬态目录里无 61 的日志是**同 deck 的 DC 段**
+       （如 ``mos2ex02_0_01s.log`` 是瞬态步后的 DC 栅扫）
+    3. 只有码 40（频点/波长轴）没有 S/Y → ``unknown``
+    4. deck 含时间步进语句但本日志无 61 → ``dc`` + 诊断
+       （可能来自同 deck 的 DC 段；不凭 deck 就把 DC 日志标成瞬态）
+    5. 其余 → ``dc``
+
+    码 61 只覆盖"瞬态目录内全部日志"的 53%，但**瞬态日志本身**
+    实测 12/12 都含它；这个区别决定了不能用 deck 文本覆盖日志自身证据。
     """
     if any(is_ac_matrix_code(code) for code in codes):
         frequency = AC_FREQUENCY_CODE if AC_FREQUENCY_CODE in codes else None
@@ -179,11 +210,20 @@ def _detect_analysis(
         if frequency is not None:
             note += f"；频点码 {frequency}"
         return "ac", frequency, note
+    if 61 in codes:
+        return "transient", None, "按码 61（Time）识别为瞬态分析"
     if AC_FREQUENCY_CODE in codes:
         return (
             "unknown",
             AC_FREQUENCY_CODE,
             "含码 40（频点轴）但没有 S/Y 参数，无法判定为 AC",
+        )
+    if deck_text is not None and _deck_is_transient(deck_text):
+        return (
+            "dc",
+            None,
+            "deck 含时间步进语句，但本日志没有码 61（Time）；"
+            "按 DC 处理（同 deck 的 DC 段常见）",
         )
     return "dc", None, None
 
