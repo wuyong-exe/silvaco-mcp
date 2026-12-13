@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from .errors import EmptyDataError, FormatError, NotCurveFile
-from .fields import describe_log_code
+from .fields import AC_FREQUENCY_CODE, describe_log_code, is_ac_matrix_code
 from .models import CurveSet, Signal
 from .ssf import (
     build_meta,
@@ -145,6 +145,10 @@ def read_curves(path: Path | str) -> CurveSet:
             )
         )
 
+    analysis, frequency_code, analysis_note = _detect_analysis(codes)
+    if analysis_note:
+        diagnostics.append(analysis_note)
+
     return CurveSet(
         meta=build_meta(tool, comments),
         source=source,
@@ -154,7 +158,34 @@ def read_curves(path: Path | str) -> CurveSet:
         unknown_codes=tuple(unknown),
         skipped_rows=skipped,
         diagnostics=tuple(diagnostics),
+        analysis=analysis,
+        frequency_code=frequency_code,
     )
+
+
+def _detect_analysis(
+    codes: tuple[int, ...],
+) -> tuple[str, int | None, str | None]:
+    """按码族判定分析类型。
+
+    - 有已确认的 S/Y 参数码 → ``ac``（频点码 40 存在时一并记录）
+    - 只有码 40（频点/波长轴）没有 S/Y → ``unknown``，不猜 ac/dc：
+      语料里 harmonic balance、ss.phot 也用 40 做频率轴
+    - 其余 → ``dc``
+    """
+    if any(is_ac_matrix_code(code) for code in codes):
+        frequency = AC_FREQUENCY_CODE if AC_FREQUENCY_CODE in codes else None
+        note = "识别为 AC 小信号分析（含 S/Y 参数码）"
+        if frequency is not None:
+            note += f"；频点码 {frequency}"
+        return "ac", frequency, note
+    if AC_FREQUENCY_CODE in codes:
+        return (
+            "unknown",
+            AC_FREQUENCY_CODE,
+            "含码 40（频点轴）但没有 S/Y 参数，无法判定为 AC",
+        )
+    return "dc", None, None
 
 
 def _resolve_o_labels(labels: dict[int, str], codes: set[int]) -> dict[int, str]:

@@ -65,6 +65,9 @@ class CurveSet:
     unknown_codes: tuple[int, ...] = ()
     skipped_rows: int = 0
     diagnostics: tuple[str, ...] = ()
+    # AC 小信号：按文件里的 S/Y 码族判定，不靠 deck 文本猜
+    analysis: str = "dc"                # "dc" | "ac" | "unknown"
+    frequency_code: int | None = None   # 频点所在码（实测 40）
 
     @property
     def points(self) -> int:
