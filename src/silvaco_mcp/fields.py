@@ -51,7 +51,54 @@ class FieldSpec:
 LOG_EXACT: dict[int, FieldSpec] = {
     61: FieldSpec(61, "Time", "s", "reported",
                   note="TonyPlotPy 目录；语料中与时间序列同现"),
+    # AC 小信号（mesfetex02 实测，2026-12-13）：频点轴 + 二端口 S 参数
+    40: FieldSpec(40, "frequency", "Hz", "verified",
+                  note="AC 扫频轴；与 deck frequency/fstep/nfsteps 实测一致"),
+    811: FieldSpec(811, "S11 real", None, "verified",
+                   note="Y↔S 自洽实测（mesfetex02，5e-11）"),
+    911: FieldSpec(911, "S11 imag", None, "verified",
+                   note="Y↔S 自洽实测（mesfetex02，5e-11）"),
+    812: FieldSpec(812, "S12 real", None, "verified",
+                   note="Y↔S 自洽实测（mesfetex02，5e-11）"),
+    912: FieldSpec(912, "S12 imag", None, "verified",
+                   note="Y↔S 自洽实测（mesfetex02，5e-11）"),
+    821: FieldSpec(821, "S21 real", None, "verified",
+                   note="Y↔S 自洽实测（mesfetex02，5e-11）"),
+    921: FieldSpec(921, "S21 imag", None, "verified",
+                   note="Y↔S 自洽实测（mesfetex02，5e-11）"),
+    822: FieldSpec(822, "S22 real", None, "verified",
+                   note="Y↔S 自洽实测（mesfetex02，5e-11）"),
+    922: FieldSpec(922, "S22 imag", None, "verified",
+                   note="Y↔S 自洽实测（mesfetex02，5e-11）"),
 }
+
+#: S 参数的 (实部码, 虚部码)；键即 S 参数名，次序来自实测 p 记录
+AC_S_PARAMETER_CODES: dict[str, tuple[int, int]] = {
+    "S11": (811, 911),
+    "S12": (812, 912),
+    "S21": (821, 921),
+    "S22": (822, 922),
+}
+#: AC 频点码（实测）
+AC_FREQUENCY_CODE = 40
+#: 所有已确认的 S 参数码
+AC_S_CODES = frozenset(
+    code for pair in AC_S_PARAMETER_CODES.values() for code in pair
+)
+
+
+def is_ac_matrix_code(code: int) -> bool:
+    """是否是已确认的 AC S/Y 参数码。
+
+    S 参数：811/911…822/922；Y 参数：``3iij`` / ``2iij``（i,j ∈ 0..2，
+    对应 f 记录的电极序）。Y 码只在这里当**结构指纹**用，
+    语义与单位由 ``metrics/ac.py`` 负责。
+    """
+    if code in AC_S_CODES:
+        return True
+    if 2_000_000 <= code <= 3_002_002:
+        return (code // 1000) % 1000 in (0, 1, 2) and code % 1000 in (0, 1, 2)
+    return False
 
 
 # --- `.str` 字段码 --------------------------------------------------------
