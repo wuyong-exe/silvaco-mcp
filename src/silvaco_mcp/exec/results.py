@@ -27,6 +27,8 @@ from .workspace import CaseWorkspace
 
 #: 电极电流码族（20..23），用作默认纵轴
 _CURRENT_CODES = (20, 21, 22, 23)
+#: 瞬态时间轴码（实测，LOG_EXACT 里是 Time）
+TIME_CODE = 61
 #: 默认云图字段：净掺杂优先
 _DEFAULT_FIELDS = (115, 100, 149, 124)
 
@@ -59,10 +61,14 @@ def _select(
 
 
 def default_xy(curve_set: CurveSet) -> tuple[int, tuple[int, ...]]:
-    """给一个合理默认：DC 取电压-电流；AC 取频点-S 参数。
+    """给一个合理默认：DC 取电压-电流；AC 取频点-S；瞬态取时间-电流。
 
     AC 默认只取 S11/S21 的实部/虚部（码 40 作横轴）；全部 33 列画在
     一张图上没有可读性。缺 S 码时退回"除频点与 IV 之外的列"。
+
+    瞬态必须有时轴码 61（Time）。**没有就报错，不拿首码冒充时间**：
+    实测 47% 的瞬态日志没有码 61，而 `latchex02.log` 的首码是源电压，
+    用它当时间轴会画出电压-电流曲线且看起来像 DC。
     """
     codes = curve_set.codes
     if curve_set.analysis == "ac" and AC_FREQUENCY_CODE in codes:
@@ -78,6 +84,15 @@ def default_xy(curve_set: CurveSet) -> tuple[int, tuple[int, ...]]:
             skip = {AC_FREQUENCY_CODE, *range(2, 8), *range(20, 28)}
             y_codes = tuple(code for code in codes if code not in skip)[:2]
         return x_code, y_codes
+    if curve_set.analysis == "transient":
+        if TIME_CODE not in codes:
+            raise ValueError(
+                "瞬态日志缺少时间轴码 61（Time）；请用 x_code/--x 显式指定横轴"
+            )
+        y_codes = tuple(code for code in _CURRENT_CODES if code in codes)
+        if not y_codes:
+            y_codes = tuple(code for code in codes if code != TIME_CODE)[:2]
+        return TIME_CODE, y_codes
     x_code = 2 if 2 in codes else (61 if 61 in codes else codes[0])
     y_codes = tuple(code for code in _CURRENT_CODES if code in codes and code != x_code)
     if not y_codes:
@@ -272,12 +287,16 @@ def collect_results(
         case_dir, deck_path=deck_path, stdout_path=stdout_path
     ))
 
+    deck_text: str | None = None
+    if deck_path is not None and Path(deck_path).is_file():
+        deck_text = Path(deck_path).read_text(encoding="latin-1", errors="replace")
+
     log_path, log_issue = _select(case_dir, "*.log", log_name)
     if log_issue:
         collected.notes.append(log_issue)
     if log_path is not None:
         try:
-            collected.curves = read_curves(log_path)
+            collected.curves = read_curves(log_path, deck_text=deck_text)
         except SilvacoError as error:
             collected.notes.append(f"曲线读取失败: {error}")
     elif not log_issue:
@@ -300,22 +319,31 @@ def collect_results(
     workspace = CaseWorkspace(case_dir)
     workspace.results.mkdir(parents=True, exist_ok=True)
     if collected.curves is not None and collected.curves.points > 0:
-        chosen_x = x_code if x_code is not None else default_xy(collected.curves)[0]
-        chosen_y = y_codes if y_codes else default_xy(collected.curves)[1]
-        try:
-            data = render_curves(
-                collected.curves, chosen_x, list(chosen_y), dpi=dpi,
-                log_x=collected.curves.analysis == "ac",
-            )
-        except (ValueError, KeyError) as error:
-            collected.notes.append(f"曲线出图失败: {error}")
-        else:
-            target = workspace.results / f"curves-{collected.curves.source.stem}.png"
-            target.write_bytes(data)
-            collected.pngs.append({
-                "kind": "curves", "path": str(target), "bytes": len(data),
-                "x_code": chosen_x, "y_codes": list(chosen_y),
-            })
+        chosen_x, chosen_y = x_code, y_codes
+        if chosen_x is None or not chosen_y:
+            try:
+                default_x, default_y = default_xy(collected.curves)
+            except ValueError as error:
+                collected.notes.append(f"曲线出图跳过: {error}")
+                default_x = default_y = None
+            if default_x is not None:
+                chosen_x = chosen_x if chosen_x is not None else default_x
+                chosen_y = chosen_y or default_y
+        if chosen_x is not None and chosen_y:
+            try:
+                data = render_curves(
+                    collected.curves, chosen_x, list(chosen_y), dpi=dpi,
+                    log_x=collected.curves.analysis == "ac",
+                )
+            except (ValueError, KeyError) as error:
+                collected.notes.append(f"曲线出图失败: {error}")
+            else:
+                target = workspace.results / f"curves-{collected.curves.source.stem}.png"
+                target.write_bytes(data)
+                collected.pngs.append({
+                    "kind": "curves", "path": str(target), "bytes": len(data),
+                    "x_code": chosen_x, "y_codes": list(chosen_y),
+                })
 
     if collected.structure is not None:
         if collected.structure.dimension == 1:

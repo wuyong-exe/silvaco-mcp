@@ -211,8 +211,12 @@ def _inspect(args: argparse.Namespace) -> int:
         else:
             _print_curve_summary(payload)
         if args.png:
-            if args.x is None and payload.analysis == "ac":
-                x_code, default_y = default_xy(payload)
+            if args.x is None and payload.analysis in ("ac", "transient"):
+                try:
+                    x_code, default_y = default_xy(payload)
+                except ValueError as error:
+                    print(f"出图失败: {error}", file=sys.stderr)
+                    return 5
                 y_codes = tuple(args.y) if args.y else list(default_y)
             else:
                 x_code = args.x if args.x is not None else payload.codes[0]
