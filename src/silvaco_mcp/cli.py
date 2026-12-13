@@ -211,6 +211,13 @@ def _inspect(args: argparse.Namespace) -> int:
         else:
             _print_curve_summary(payload)
         if args.png:
+            if args.x is None and payload.suspected_transient:
+                print(
+                    "出图失败: 日志疑似瞬态但缺少时间轴码 61（Time）；"
+                    "请用 --x 显式指定横轴",
+                    file=sys.stderr,
+                )
+                return 5
             if args.x is None and payload.analysis in ("ac", "transient"):
                 try:
                     x_code, default_y = default_xy(payload)
@@ -297,6 +304,7 @@ def _curve_summary(curve_set: CurveSet) -> dict:
         "points": curve_set.points,
         "analysis": curve_set.analysis,
         "frequency_code": curve_set.frequency_code,
+        "suspected_transient": curve_set.suspected_transient,
         "codes": list(curve_set.codes),
         "electrodes": list(curve_set.electrodes),
         "unknown_codes": list(curve_set.unknown_codes),
@@ -369,6 +377,8 @@ def _print_curve_summary(curve_set: CurveSet) -> None:
         print(f"电极     {', '.join(curve_set.electrodes)}")
     if curve_set.unknown_codes:
         print(f"未知码   {', '.join(map(str, curve_set.unknown_codes))}")
+    for note in curve_set.diagnostics:
+        print(f"提示     {note}")
     print()
     header = f"{'码':>6}  {'名称':<34} {'单位':<9} {'来源':<8} {'最小':>12} {'最大':>12}"
     print(header)
@@ -633,12 +643,17 @@ def _results(args: argparse.Namespace) -> int:
     if values:
         print("派生值   (结果契约信封):")
         for item in values:
-            print(f"  {item['name']} = {item['value']:.6g} {item.get('unit') or ''}  "
+            value = item.get("value")
+            shown = f"{value:.6g}" if isinstance(value, (int, float)) else "None"
+            print(f"  {item['name']} = {shown} {item.get('unit') or ''}  "
                   f"[{item.get('source')}/{item.get('verification')}]  {item.get('recipe') or '-'}")
             for note in filter(None, [item.get("note")]):
                 print(f"      ! {note}")
     for png in payload.get("pngs") or []:
         print(f"图像     {png['path']}  ({png['bytes']} bytes)")
+    curve_info = payload.get("curves") or {}
+    for note in curve_info.get("diagnostics") or []:
+        print(f"  ! {note}")
     for note in (payload.get("notes") or []) + (extract.get("notes") or []):
         print(f"  ! {note}")
     return 0

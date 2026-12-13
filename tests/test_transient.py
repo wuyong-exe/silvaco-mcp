@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -58,7 +57,7 @@ def test_transient_without_deck_still_detected(fixtures: Path) -> None:
 
 
 def test_deck_time_statements_reported_but_not_guessed(tmp_path: Path) -> None:
-    """无 61 时不能凭 deck 把日志标成瞬态（同 deck 的 DC 段也长这样）。"""
+    """无 61 时不能凭 deck 把日志标成瞬态，且默认出图必须拒绝猜横轴。"""
     path = _write_no_time_log(tmp_path / "no_time.log")
     for statement in (
         "solve vcgate=3.3 ramptime=1e-9 dt=1e-11 tstop=1e-9",
@@ -68,17 +67,21 @@ def test_deck_time_statements_reported_but_not_guessed(tmp_path: Path) -> None:
     ):
         curve_set = read_curves(path, deck_text=f"go atlas\n{statement}\n")
         assert curve_set.analysis == "dc", statement
-        assert any("没有码 61" in note for note in curve_set.diagnostics), statement
+        assert curve_set.suspected_transient, statement
+        assert any("请显式指定" in note for note in curve_set.diagnostics), statement
+        with pytest.raises(ValueError, match="码 61"):
+            default_xy(curve_set)
 
 
-def test_comment_keyword_is_not_reported(tmp_path: Path) -> None:
+def test_comment_keyword_is_not_suspected(tmp_path: Path) -> None:
     path = _write_no_time_log(tmp_path / "comment.log")
     curve_set = read_curves(
         path,
         deck_text="go atlas\n# solve tfinal=1e-6 (comment only)\nsolve vdrain=1\n",
     )
     assert curve_set.analysis == "dc"
-    assert not any("没有码 61" in note for note in curve_set.diagnostics)
+    assert not curve_set.suspected_transient
+    assert default_xy(curve_set) == (2, (20, 21))
 
 
 def test_ac_codes_win_over_time_code(fixtures: Path) -> None:
@@ -113,17 +116,40 @@ def test_default_xy_uses_time_axis(fixtures: Path) -> None:
 
 
 def test_default_xy_rejects_missing_time_axis(tmp_path: Path) -> None:
-    """防御性守卫：analysis 被显式标成 transient 但没有 61 时必须报错。"""
+    """deck 有时间语句但日志无 61：suspected_transient 让默认出图报错。"""
     path = _write_no_time_log(tmp_path / "forced.log")
-    curve_set = read_curves(path)
-    forced = replace(curve_set, analysis="transient")
+    curve_set = read_curves(path, deck_text="go atlas\nsolve tfinal=1e-6\n")
+    assert curve_set.analysis == "dc"
+    assert curve_set.suspected_transient
     with pytest.raises(ValueError, match="码 61"):
-        default_xy(forced)
+        default_xy(curve_set)
 
 
-def test_collect_results_keeps_dc_axis_for_mixed_deck(tmp_path: Path) -> None:
-    """同一个 deck 既有瞬态又有 DC 段时，DC 日志仍按 DC 出图。"""
+def test_explicit_x_renders_suspected_transient(tmp_path: Path) -> None:
+    """调用方显式给横轴时仍可出图（纵轴退回电流码）。"""
     case = tmp_path / "cases" / "tr"
+    case.mkdir(parents=True)
+    (case / "tr.in").write_text(
+        "go atlas\nsolve vdrain=1 tfinal=1e-6 dt=1e-9\n", encoding="latin-1"
+    )
+    _write_no_time_log(case / "tr.log")
+
+    collected = collect_results(
+        case, deck_path=case / "tr.in", x_code=2
+    )
+
+    assert collected.curves is not None
+    assert collected.curves.suspected_transient
+    png = next(item for item in collected.pngs if item["kind"] == "curves")
+    assert png["x_code"] == 2
+    assert png["y_codes"] == [20, 21]
+
+
+def test_collect_results_refuses_default_axis_for_suspected_transient(
+    tmp_path: Path,
+) -> None:
+    """同 deck 可能有 DC 段，但无 61 时无法区分 → 默认出图拒绝，不猜横轴。"""
+    case = tmp_path / "cases" / "tr3"
     case.mkdir(parents=True)
     (case / "tr.in").write_text(
         "go atlas\nsolve vdrain=1 tfinal=1e-6 dt=1e-9\n"
@@ -135,10 +161,9 @@ def test_collect_results_keeps_dc_axis_for_mixed_deck(tmp_path: Path) -> None:
     collected = collect_results(case, deck_path=case / "tr.in")
 
     assert collected.curves is not None
-    assert collected.curves.analysis == "dc"
-    assert any("没有码 61" in note for note in collected.curves.diagnostics)
-    png = next(item for item in collected.pngs if item["kind"] == "curves")
-    assert png["x_code"] == 2
+    assert collected.curves.suspected_transient
+    assert collected.pngs == []
+    assert any("请用 x_code/--x" in note for note in collected.notes), collected.notes
 
 
 def test_collect_results_renders_with_time_axis(tmp_path: Path, fixtures: Path) -> None:

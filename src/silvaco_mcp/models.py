@@ -65,9 +65,12 @@ class CurveSet:
     unknown_codes: tuple[int, ...] = ()
     skipped_rows: int = 0
     diagnostics: tuple[str, ...] = ()
-    # 分析类型：文件码族（ac）> deck 文本（transient）> 码 61 > dc
+    # 分析类型：文件码族（ac）> 码 61（transient）> dc
     analysis: str = "dc"                # "dc" | "ac" | "transient" | "unknown"
     frequency_code: int | None = None   # 频点所在码（实测 40）
+    # deck 有时间步进语句、但本日志无码 61：可能是瞬态，也可能是同 deck 的 DC 段。
+    # 为真时 default_xy 拒绝猜横轴（Q2 的实现派收口）。
+    suspected_transient: bool = False
 
     @property
     def points(self) -> int:

@@ -132,5 +132,6 @@ def test_shipped_transient_and_dc_logs() -> None:
         MOS2_DC, deck_text=MOS2_DECK.read_text(encoding="latin-1")
     )
     assert dc.analysis == "dc"
+    assert dc.suspected_transient
     assert 61 not in dc.codes
     assert any("没有码 61" in note for note in dc.diagnostics)

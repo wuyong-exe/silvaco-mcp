@@ -154,6 +154,11 @@ def read_curves(
         )
 
     analysis, frequency_code, analysis_note = _detect_analysis(codes, deck_text)
+    suspected_transient = (
+        analysis == "dc"
+        and deck_text is not None
+        and _deck_is_transient(deck_text)
+    )
     if analysis_note:
         diagnostics.append(analysis_note)
 
@@ -168,6 +173,7 @@ def read_curves(
         diagnostics=tuple(diagnostics),
         analysis=analysis,
         frequency_code=frequency_code,
+        suspected_transient=suspected_transient,
     )
 
 
@@ -192,17 +198,19 @@ def _detect_analysis(
     """判定分析类型（文件证据优先）。
 
     1. 有已确认的 S/Y 参数码 → ``ac``
-    2. 码 61（Time）→ ``transient``：实测瞬态日志全部含 61
-       （ganfetex09 / optoex03 / thermalex08 / mos2ex01_t_tr /
-       bjtex09_tr 等）；瞬态目录里无 61 的日志是**同 deck 的 DC 段**
-       （如 ``mos2ex02_0_01s.log`` 是瞬态步后的 DC 栅扫）
+    2. 码 61（Time）→ ``transient``：按日志自身 deck 统计（全语料
+       1278 份时间步进日志），981 份含 61（**76.8%**）；其余 297 份是
+       同 deck 的 DC/AC 段（``ganfetex14_0.log``、``laserex06_*.log`` 等）。
+       抽检的 12 个瞬态日志 12/12 含 61。
     3. 只有码 40（频点/波长轴）没有 S/Y → ``unknown``
-    4. deck 含时间步进语句但本日志无 61 → ``dc`` + 诊断
-       （可能来自同 deck 的 DC 段；不凭 deck 就把 DC 日志标成瞬态）
+    4. deck 含时间步进语句但本日志无 61 → ``dc`` + 诊断，并置
+       ``suspected_transient=True``：无法区分"瞬态日志缺 61"与
+       "同 deck 的 DC 段"，所以 ``default_xy`` 拒绝猜横轴
     5. 其余 → ``dc``
 
-    码 61 只覆盖"瞬态目录内全部日志"的 53%，但**瞬态日志本身**
-    实测 12/12 都含它；这个区别决定了不能用 deck 文本覆盖日志自身证据。
+    码 61 在"瞬态目录内全部日志"里只占 53%，但分母含 DC/AC 段；
+    以日志自身 deck 为分母是 76.8%。无论哪个口径，都不能凭 deck 就把
+    无 61 的日志标成瞬态。
     """
     if any(is_ac_matrix_code(code) for code in codes):
         frequency = AC_FREQUENCY_CODE if AC_FREQUENCY_CODE in codes else None
@@ -223,7 +231,8 @@ def _detect_analysis(
             "dc",
             None,
             "deck 含时间步进语句，但本日志没有码 61（Time）；"
-            "按 DC 处理（同 deck 的 DC 段常见）",
+            "疑似瞬态或同 deck 的 DC 段，默认出图已拒绝——"
+            "请显式指定 x_code（--x）",
         )
     return "dc", None, None
 

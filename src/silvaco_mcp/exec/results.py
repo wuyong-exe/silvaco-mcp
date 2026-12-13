@@ -71,6 +71,10 @@ def default_xy(curve_set: CurveSet) -> tuple[int, tuple[int, ...]]:
     用它当时间轴会画出电压-电流曲线且看起来像 DC。
     """
     codes = curve_set.codes
+    if curve_set.suspected_transient:
+        raise ValueError(
+            "日志疑似瞬态但缺少时间轴码 61（Time）；请用 x_code/--x 显式指定横轴"
+        )
     if curve_set.analysis == "ac" and AC_FREQUENCY_CODE in codes:
         x_code = AC_FREQUENCY_CODE
         preferred = [
@@ -326,6 +330,15 @@ def collect_results(
             except ValueError as error:
                 collected.notes.append(f"曲线出图跳过: {error}")
                 default_x = default_y = None
+                if chosen_x is not None and not chosen_y:
+                    # 调用方显式给了横轴：纵轴退回电流码，不再依赖时间轴
+                    chosen_y = tuple(
+                        code for code in _CURRENT_CODES
+                        if code in collected.curves.codes
+                    ) or tuple(
+                        code for code in collected.curves.codes
+                        if code != chosen_x
+                    )[:2]
             if default_x is not None:
                 chosen_x = chosen_x if chosen_x is not None else default_x
                 chosen_y = chosen_y or default_y
@@ -469,6 +482,7 @@ def summarize(collected: Collected, case_dir: Path) -> dict:
             "points": collected.curves.points,
             "analysis": collected.curves.analysis,
             "frequency_code": collected.curves.frequency_code,
+            "suspected_transient": collected.curves.suspected_transient,
             "electrodes": list(collected.curves.electrodes),
             "signals": [
                 {"code": s.code, "name": s.name, "unit": s.unit,
