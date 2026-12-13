@@ -66,6 +66,10 @@ deck 与产物的 sha256、作业关联、派生值信封。每个派生值携�
   1D `.str` 没有三角网格，`read_results` / `inspect --png` 出
   `profile-<code>.png`（深度-浓度曲线），`surface_profile` 会显式拒绝并说明原因；
   峰/剂量/结深等用 `metrics/profile1d` 的数学原语自算后 `record_values`（unverified）。
+- **AC 小信号（`solve ac`）支持曲线读取与出图**：`CurveSet.analysis="ac"`，
+  频点码 40，S 参数（`811/911…822/922` = S11…S22 实部/虚部）直接按码读取；
+  `metrics/ac` 另给 Y 矩阵、Y→S 与无源/互易原语。**未识别码保持 `code:<n>`**，
+  不猜语义；只有码 40 没有 S/Y 参数的日志（`solve hb`、`ss.phot`）标 `unknown`。
 - 超时默认**不杀进程**（避免脏状态），只放弃结果；需要终止请用 `cancel_job`。
 
 ## 安装
