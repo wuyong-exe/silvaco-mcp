@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from . import ac, primitives
+from . import ac, primitives, transient
 from .primitives import top_surface_profile
 from .recipes import RECIPES, Recipe, get_recipe, run_deal_grove, run_diode_ideality, run_si_consumption
 
@@ -16,6 +16,7 @@ __all__ = [
     "ac",
     "get_recipe",
     "primitives",
+    "transient",
     "run_deal_grove",
     "run_diode_ideality",
     "run_si_consumption",
