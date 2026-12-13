@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from ..errors import SilvacoError
-from ..fields import STRUCTURE_FIELDS
+from ..fields import AC_FREQUENCY_CODE, AC_S_PARAMETER_CODES, STRUCTURE_FIELDS
 from ..log import read_curves
 from ..metrics import recipes as recipe_mod
 from ..models import CurveSet, Structure
@@ -59,8 +59,25 @@ def _select(
 
 
 def default_xy(curve_set: CurveSet) -> tuple[int, tuple[int, ...]]:
-    """给一个合理默认：横轴取电极电压，纵轴取电极电流。"""
+    """给一个合理默认：DC 取电压-电流；AC 取频点-S 参数。
+
+    AC 默认只取 S11/S21 的实部/虚部（码 40 作横轴）；全部 33 列画在
+    一张图上没有可读性。缺 S 码时退回"除频点与 IV 之外的列"。
+    """
     codes = curve_set.codes
+    if curve_set.analysis == "ac" and AC_FREQUENCY_CODE in codes:
+        x_code = AC_FREQUENCY_CODE
+        preferred = [
+            code
+            for name in ("S11", "S21")
+            for code in AC_S_PARAMETER_CODES[name]
+            if code in codes
+        ]
+        y_codes = tuple(preferred)
+        if not y_codes:
+            skip = {AC_FREQUENCY_CODE, *range(2, 8), *range(20, 28)}
+            y_codes = tuple(code for code in codes if code not in skip)[:2]
+        return x_code, y_codes
     x_code = 2 if 2 in codes else (61 if 61 in codes else codes[0])
     y_codes = tuple(code for code in _CURRENT_CODES if code in codes and code != x_code)
     if not y_codes:
@@ -286,7 +303,10 @@ def collect_results(
         chosen_x = x_code if x_code is not None else default_xy(collected.curves)[0]
         chosen_y = y_codes if y_codes else default_xy(collected.curves)[1]
         try:
-            data = render_curves(collected.curves, chosen_x, list(chosen_y), dpi=dpi)
+            data = render_curves(
+                collected.curves, chosen_x, list(chosen_y), dpi=dpi,
+                log_x=collected.curves.analysis == "ac",
+            )
         except (ValueError, KeyError) as error:
             collected.notes.append(f"曲线出图失败: {error}")
         else:
@@ -419,6 +439,8 @@ def summarize(collected: Collected, case_dir: Path) -> dict:
         payload["curves"] = {
             "source": str(collected.curves.source),
             "points": collected.curves.points,
+            "analysis": collected.curves.analysis,
+            "frequency_code": collected.curves.frequency_code,
             "electrodes": list(collected.curves.electrodes),
             "signals": [
                 {"code": s.code, "name": s.name, "unit": s.unit,

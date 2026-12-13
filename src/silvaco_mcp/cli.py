@@ -29,7 +29,7 @@ from .exec.api import (
 )
 from .exec.check import check_deck
 from .exec.detect import detect_silvaco
-from .exec.results import default_profile_code
+from .exec.results import default_profile_code, default_xy
 from .fields import describe_structure_code
 from .log import read_curves
 from .models import CurveSet, Structure
@@ -211,12 +211,17 @@ def _inspect(args: argparse.Namespace) -> int:
         else:
             _print_curve_summary(payload)
         if args.png:
-            x_code = args.x if args.x is not None else payload.codes[0]
-            y_codes = tuple(args.y) if args.y else None
+            if args.x is None and payload.analysis == "ac":
+                x_code, default_y = default_xy(payload)
+                y_codes = tuple(args.y) if args.y else list(default_y)
+            else:
+                x_code = args.x if args.x is not None else payload.codes[0]
+                y_codes = tuple(args.y) if args.y else None
             try:
                 data = render_curves(
                     payload, x_code, y_codes,
-                    log_x=args.log_x, log_y=args.log_y,
+                    log_x=args.log_x or payload.analysis == "ac",
+                    log_y=args.log_y,
                     max_points=args.points,
                 )
             except ValueError as error:
@@ -286,6 +291,8 @@ def _curve_summary(curve_set: CurveSet) -> dict:
         "version": curve_set.meta.version,
         "created_at": curve_set.meta.created_at,
         "points": curve_set.points,
+        "analysis": curve_set.analysis,
+        "frequency_code": curve_set.frequency_code,
         "codes": list(curve_set.codes),
         "electrodes": list(curve_set.electrodes),
         "unknown_codes": list(curve_set.unknown_codes),
@@ -348,6 +355,12 @@ def _print_curve_summary(curve_set: CurveSet) -> None:
     if curve_set.meta.created_at:
         print(f"创建时间 {curve_set.meta.created_at}")
     print(f"数据点   {curve_set.points}    跳过行 {curve_set.skipped_rows}")
+    if curve_set.analysis != "dc":
+        frequency = (
+            f"    频点码 {curve_set.frequency_code}"
+            if curve_set.frequency_code is not None else ""
+        )
+        print(f"分析     {curve_set.analysis}{frequency}")
     if curve_set.electrodes:
         print(f"电极     {', '.join(curve_set.electrodes)}")
     if curve_set.unknown_codes:
