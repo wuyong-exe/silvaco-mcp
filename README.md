@@ -71,9 +71,10 @@ deck 与产物的 sha256、作业关联、派生值信封。每个派生值携�
   `metrics/ac` 另给 Y 矩阵、Y→S 与无源/互易原语。**未识别码保持 `code:<n>`**，
   不猜语义；只有码 40 没有 S/Y 参数的日志（`solve hb`、`ss.phot`）标 `unknown`。
 - **瞬态（`solve … tfinal/tstep/tstop/ramptime`）支持曲线读取与出图**：
-  `analysis="transient"`，默认横轴码 61（Time）；没有 61 的日志不会猜时间轴
-  （同 deck 的 DC 段仍按 DC 处理并记诊断）。`metrics/transient` 给稳态/上升/
-  下降/过冲/调节时间原语。重跑闸门**比对解析后的数值**，不能比 `.log` 的 sha256
+  `analysis="transient"`，默认横轴码 61（Time）；deck 有时间步进但日志无 61 时
+  置 `suspected_transient`，**默认出图拒绝猜横轴**并要求显式指定（同 deck 的
+  DC 段也会如此，这是有意的保守）。`metrics/transient` 给稳态/上升/下降/
+  过冲/调节时间原语。重跑闸门**比对解析后的数值**，不能比 `.log` 的 sha256
   （实测数值逐点相同，仅创建时间戳不同）。
 - 超时默认**不杀进程**（避免脏状态），只放弃结果；需要终止请用 `cancel_job`。
 
