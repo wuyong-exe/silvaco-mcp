@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 
@@ -102,6 +103,73 @@ def test_find_examples_by_statement_and_keyword(tmp_path: Path) -> None:
 def test_find_examples_limit(tmp_path: Path) -> None:
     results = find_examples.search(_corpus(tmp_path), limit=1)
     assert len(results) == 1
+
+
+def test_find_examples_cli_missing_library(tmp_path: Path, capsys) -> None:
+    missing = tmp_path / "missing"
+    code = find_examples.main(["--root", str(missing)])
+    captured = capsys.readouterr()
+    assert code == 2
+    payload = json.loads(captured.out)
+    assert payload["root"] == str(missing)
+    assert payload["root_source"] == "arg"
+    assert payload["results"] == []
+    assert "示例库路径不存在" in captured.err
+    assert "SILVACO_EXAMPLES" in captured.err
+
+
+def test_find_examples_cli_no_match_is_not_missing(tmp_path: Path, capsys) -> None:
+    root = _corpus(tmp_path)
+    code = find_examples.main(["--root", str(root), "--keyword", "no-such-token"])
+    captured = capsys.readouterr()
+    assert code == 0
+    payload = json.loads(captured.out)
+    assert payload["root"] == str(root)
+    assert payload["root_source"] == "arg"
+    assert payload["results"] == []
+    assert "未匹配" in captured.err
+
+
+def test_find_examples_cli_match_payload(tmp_path: Path, capsys) -> None:
+    root = _corpus(tmp_path)
+    code = find_examples.main(["--root", str(root), "--solver", "athena"])
+    captured = capsys.readouterr()
+    assert code == 0
+    payload = json.loads(captured.out)
+    assert payload["root"] == str(root)
+    assert payload["root_source"] == "arg"
+    names = {Path(item["path"]).name for item in payload["results"]}
+    assert names == {"polish.in", "implant.in"}
+
+
+def test_find_examples_cli_env_source(tmp_path: Path, monkeypatch, capsys) -> None:
+    root = _corpus(tmp_path)
+    monkeypatch.setenv("SILVACO_EXAMPLES", str(root))
+    code = find_examples.main(["--solver", "atlas"])
+    captured = capsys.readouterr()
+    assert code == 0
+    payload = json.loads(captured.out)
+    assert payload["root_source"] == "env"
+    assert [Path(item["path"]).name for item in payload["results"]] == ["device.in"]
+
+
+def test_require_example_reports_local_versions(tmp_path: Path) -> None:
+    from helpers import require_example
+
+    examples = tmp_path / "examples"
+    deck = (
+        examples / "deckbuild" / "4.2.5.R" / "diode" / "diodeex01"
+        / "diodeex01.in"
+    )
+    deck.parent.mkdir(parents=True)
+    deck.write_text("go atlas\n", encoding="latin-1")
+    assert require_example(
+        examples, "4.2.5.R", "diode/diodeex01/diodeex01.in"
+    ) == deck
+    with pytest.raises(BaseException) as info:
+        require_example(examples, "4.2.0.R", "diode/diodeex01/diodeex01.in")
+    message = str(info.value)
+    assert "4.2.0.R" in message and "4.2.5.R" in message
 
 
 # ---------------------------------------------------------------- 结构与边界
