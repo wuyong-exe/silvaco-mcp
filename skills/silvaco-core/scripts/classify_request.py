@@ -33,18 +33,36 @@ EXTRACT_TOKENS = (
 )
 
 #: 未验证的领域特征（命中则 R4：要参考 deck，结论标未验证）
+#: 注：athena 的 implant 新写 deck 仍 R4；1D（Coord1D）产物读取本身已验证。
+#: ``diffuse`` 同时承载已验证的热氧化，不在这里整句拦截。
 ATHENA_UNVERIFIED = {
     "implant": r"(?im)^\s*implant\b",
     "lithography": r"(?im)^\s*(illumination|layout|image|projection|pupil\.filter)\b",
-    "stress": r"(?im)^\s*(stress|stress.relax)\b",
+    "stress": r"(?im)^\s*(stress|stress\.relax)\b",
 }
 ATLAS_UNVERIFIED = {
-    "ac": r"(?im)^\s*(solve\s+ac|ac\s)",
-    "transient": r"(?im)^\s*(solve\s+tran|transient\b|tran\s)",
     "beam": r"(?im)^\s*beam\b",
     "thermal": r"(?im)^\s*(thermal|heat)\b",
     "optical": r"(?im)^\s*(optical|opto)\b",
     "mixedmode": r"(?im)^\s*(mixedmode|circuit)\b",
+}
+
+#: 读取已验证的领域特征：产物解析/分类/出图/原语已验证，但新写 deck 仍需参考 deck。
+#: 命中只给 allow + warning（不硬拒）——脚本只看 deck 文本，无法区分
+#: "读已有产物"与"新写 deck"，硬拒会误挡读取路径；新写约束由 gate.md/pack 要求 agent。
+ATLAS_READ_VERIFIED = {
+    "ac": r"(?im)^\s*(solve\s+ac|ac\s)",
+    "transient": r"(?im)^\s*(solve\s+tran|transient\b|tran\s)",
+    "3d": r"(?im)^\s*(mesh\s+three\.d\b|z\.mesh\b)",
+}
+
+_READ_VERIFIED_WARNINGS = {
+    "ac": "读取已验证：新写 deck 仍需参考 deck；派生结论不得标已验证"
+          "（AC 小信号 solve ac）",
+    "transient": "读取已验证：新写 deck 仍需参考 deck；派生结论不得标已验证"
+                 "（瞬态 solve tran/transient）",
+    "3d": "读取已验证：新写 deck 仍需参考 deck；派生结论不得标已验证"
+          "（3D 结构 mesh three.d：摘要可读；出图与 surface_profile 不支持）",
 }
 
 
@@ -79,6 +97,34 @@ def _domain_hits(solver: str, text: str) -> list[str]:
     return hits
 
 
+def _read_verified_hits(solver: str, text: str) -> list[str]:
+    """命中读取已验证特征（目前都是 atlas 侧）；新写 deck 仍按 R4。"""
+    if solver not in ("atlas", "both"):
+        return []
+    return [
+        name for name, pattern in ATLAS_READ_VERIFIED.items()
+        if re.search(pattern, text)
+    ]
+
+
+def _attach_read_verified(result: dict, solver: str, text: str) -> dict:
+    """读取已验证：allow + warning，不硬拒、不进入 also_unverified。"""
+    hits = _read_verified_hits(solver, text)
+    if not hits:
+        return result
+    result.setdefault("read_verified", hits)
+    result.setdefault("gates", []).append({
+        "gate": "G3", "script": None,
+        "reason": f"读取已验证领域: {hits}（读取放行；新写 deck 仍 R4）",
+    })
+    warnings = result.setdefault("warnings", [])
+    for name in hits:
+        warning = _READ_VERIFIED_WARNINGS[name]
+        if warning not in warnings:
+            warnings.append(warning)
+    return result
+
+
 def _attach_domain(result: dict, solver: str, text: str) -> dict:
     """复合闸门：已因其它规则拒绝时，把同时命中的未验证领域一并告知。"""
     hits = _domain_hits(solver, text)
@@ -91,7 +137,7 @@ def _attach_domain(result: dict, solver: str, text: str) -> dict:
         result.setdefault("warnings", []).append(
             f"同时含未验证领域 {hits}；若改走参考 deck 路径，结论需标 unverified"
         )
-    return result
+    return _attach_read_verified(result, solver, text)
 
 
 def classify(text: str) -> dict:
@@ -176,21 +222,21 @@ def classify(text: str) -> dict:
     if hits:
         gates.append({"gate": "G3", "script": "R4",
                       "reason": f"未验证领域特征: {hits}"})
-        return {
+        return _attach_read_verified({
             "ok": False, "action": "require_reference", "gate": "G3", "script": "R4",
             "reason": f"场景含未验证领域 {hits}；需要参考 deck/示例，结论标 unverified",
             "unverified_features": hits, "gates": gates, "warnings": warnings,
-        }
+        }, solver, text)
 
     gates.append({"gate": "G3", "script": None,
                   "reason": "未命中已知未验证特征（仍需对照 COVERAGE.md）"})
     if re.search(r"(?im)^\s*tonyplot\b", text):
         warnings.append("tonyplot 语句会被忽略（独立模式）；出图走 read_results")
-    return {
+    return _attach_read_verified({
         "ok": True, "action": "allow", "gate": None, "script": None,
         "solver": solver, "reason": "未命中拒绝/未验证规则",
         "gates": gates, "warnings": warnings,
-    }
+    }, solver, text)
 
 
 def main(argv: list[str] | None = None) -> int:

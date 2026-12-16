@@ -12,7 +12,7 @@
 | G1 求解器 | 请求涉及的求解器 ∉ {atlas, athena} | `check_deck` 的 `unsupported-simulator` |
 | G4 跨求解器 | 段序列不是 athena → atlas | `check_deck` 的 `multi-simulator` |
 | G2 DeckBuild 语句 | 依赖 `extract` / `loop` / `assign` / `l.end` / `$"var"` | `deckbuild-loop`(info)；extract 需脚本扫描 |
-| G3 领域 | 落在 pack 的"未验证"清单 | `COVERAGE.md` + 本文特征表 |
+| G3 领域 | 落在 pack 的"未验证"清单（不含"读取已验证"） | `COVERAGE.md` + 本文特征表 |
 | G5 指标 | 要报的指标无配方、也无法用原语表达 | 人工对照 4 个配方 |
 
 > **复合闸门**：一个请求可以同时命中多条（例如 `loop` + `implant`）。
@@ -22,10 +22,32 @@
 ### G3 未验证特征（出现即 R4）
 
 - athena：`implant`、`illumination`/`layout`/`image`/`projection`/`pupil.filter`、`stress`
-- atlas：`solve ac`、`solve tran`/`transient`、`beam`、`thermal`、`optical`、`mixedmode`
+- atlas：`beam`、`thermal`、`optical`、`mixedmode`
 
 > `implant` / `diffus` 已有 1 例官方 deck 的执行 + 1D 剖面锚（aniiex04、andfex09），
-> 但那只覆盖"参考 deck 能跑、产物能读"；**新写注入 deck** 仍按 G3 → R4。
+> 但那只覆盖"参考 deck 能跑、产物能读"；**新写注入/扩散 deck** 仍按 G3 → R4。
+> 注意：**1D 结构（`Coord1D`）的剖面解析本身已验证**，读取已有 1D 产物不走 R4
+> （见 `structures.md`）。`diffuse` 同时承载已验证的热氧化，工具层不整句拦截；
+> 新写纯扩散场景的结论仍标 `unverified`。
+
+## 已实现但需区分的能力（读取已验证）
+
+以下领域**产物读取已验证**（解析/分类/出图/原语有锚+测试），但**新写这些领域的 deck
+仍须按 R4 要参考 deck**，派生结论不得标已验证；无配方指标仍走 R5。
+
+`classify_request.py` 对 AC/瞬态/3D 特征返回 `action=allow` + warning，**不硬拒**：
+脚本只看 deck 文本，无法区分"读已有产物"与"新写 deck"，硬拒会误挡读取路径。
+新写 deck 的 R4 约束由本文件与 pack 的文字要求 agent 执行。
+
+- **AC 小信号**（`solve ac`）：读取/分类/默认出图（码 40 频点 + S11/S21 实虚部，
+  `log_x`）/`metrics.ac` 复数原语（Y 矩阵、Y→S、无源/互易）。无内置配方。
+- **瞬态**（`solve tran`/`transient`）：按码 61（Time）判定；默认横轴 61。
+  缺 61 且 deck 含时间步进 → `suspected_transient`，**拒绝默认出图**（显式 `x_code`
+  可出图）；`metrics.transient` 原语。**重跑闸门比解析值，不比 sha256**。
+- **3D 结构**（`mesh three.d` / `z.mesh`）：摘要与材料分层统计可读；**不出图**
+  （`inspect --png` exit 5 不写文件、`read_results` 跳过 2D 材料/云图）；
+  `surface_profile` 显式拒绝；氧化/面形配方跳过；详见 `structures.md`。
+- **`.exp` 实验数据**：与 `.dat` 同构解析（读取已验证），不涉及 deck 闸门。
 
 ## 话术（超界时说什么）
 
@@ -45,10 +67,10 @@
 > 每点一份 deck + 一份 record，共用 `sweep_id`。代价是进程启动成本由并发与预算控制。
 
 **R4 未验证领域**（不拒绝，但要东西）
-> 这个场景（`<领域>`）我没有验证过。已验证的只有 5 个（见 `COVERAGE.md`）。
-> 我可以按 core 流程做，但需要你先给**一份参考 deck 或官方示例路径**，我照它的写法建，
-> 不即兴发挥；结论会标"未验证 + 需人工复核"，不会标成已验证。
-> 你可以用 `find_examples.py` 先找候选。
+> 这个场景（`<领域>`）我没有验证过。已验证与读取已验证的场景见 `COVERAGE.md`；
+> 读取已验证不等于新写 deck 已验证。我可以按 core 流程做，但需要你先给**一份参考
+> deck 或官方示例路径**，我照它的写法建，不即兴发挥；结论会标"未验证 + 需人工复核"，
+> 不会标成已验证。你可以用 `find_examples.py` 先找候选。
 
 **R5 指标无配方**
 > `<指标>` 没有内置配方，我不会编。我能给原始事实（`read_results` 曲线/云图、
