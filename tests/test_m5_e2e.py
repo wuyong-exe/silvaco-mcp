@@ -12,24 +12,30 @@ from silvaco_mcp.config import Settings
 from silvaco_mcp.exec.api import read_results, run_pipeline
 from silvaco_mcp.exec.record import sha256_of
 
+from helpers import require_example
+
 REPO = Path(__file__).resolve().parents[1]
-OFFICIAL_DECK = Path(r"C:\sedatools\examples\deckbuild\4.2.0.R\mos1\mos1ex01\mos1ex01.in")
 FIXTURE = Path(__file__).resolve().parent / "data" / "mos1ex01_benchmark.json"
 
 pytestmark = pytest.mark.silvaco
 
 
-def _settings(tmp_path: Path) -> Settings:
+def _settings(tmp_path: Path, install_root: Path) -> Settings:
     return Settings(
-        install_root=Path(r"C:\sedatools"),
+        install_root=install_root,
         workspace_root=tmp_path / "cases",
         job_timeout_s=1800.0,
     )
 
 
-def test_mos1ex01_pipeline_end_to_end(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    submitted = run_pipeline(deck_path=str(OFFICIAL_DECK), case="m5-mos1",
+def test_mos1ex01_pipeline_end_to_end(
+    tmp_path: Path, examples_root: Path, install_root: Path
+) -> None:
+    official_deck = require_example(
+        examples_root, "4.2.0.R", "mos1/mos1ex01/mos1ex01.in"
+    )
+    settings = _settings(tmp_path, install_root)
+    submitted = run_pipeline(deck_path=str(official_deck), case="m5-mos1",
                              settings=settings)
     if not submitted.get("ok") and "启动器" in (submitted.get("error") or ""):
         pytest.skip("本机无法运行 Silvaco")

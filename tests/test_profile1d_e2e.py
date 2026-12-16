@@ -20,24 +20,35 @@ from silvaco_mcp.exec.api import read_results, run_deck
 from silvaco_mcp.metrics.profile1d import dose_integral, peak, surface_concentration
 from silvaco_mcp.structure import read_structure
 
+from helpers import require_example
+
 pytestmark = pytest.mark.silvaco
 
-EXAMPLES = Path(r"C:\sedatools\examples\deckbuild")
-ANII_DIR = EXAMPLES / "4.2.0.R" / "athena_implant" / "aniiex04"
-ANII_DECK = ANII_DIR / "aniiex04.in"
-ANII_DAT = ANII_DIR / "aniiex04_1.dat"
 ANII_DOSE = 1.0e13
-
-ANDF_DIR = EXAMPLES / "4.2.2.R" / "athena_diffusion" / "andfex09"
-ANDF_DECK = ANDF_DIR / "andfex09.in"
 ANDF_DOSE = 3.0e15
 
 
-def _settings(tmp_path: Path) -> Settings:
+def _settings(tmp_path: Path, install_root: Path) -> Settings:
     return Settings(
-        install_root=Path(r"C:\sedatools"),
+        install_root=install_root,
         workspace_root=tmp_path / "cases",
         job_timeout_s=1800.0,
+    )
+
+
+def _anii_example(examples_root: Path) -> tuple[Path, Path]:
+    deck = require_example(
+        examples_root, "4.2.0.R", "athena_implant/aniiex04/aniiex04.in"
+    )
+    dat = deck.with_name("aniiex04_1.dat")
+    if not dat.is_file():
+        pytest.skip(f"示例目录缺少官方对照 {dat}")
+    return deck, dat
+
+
+def _andf_example(examples_root: Path) -> Path:
+    return require_example(
+        examples_root, "4.2.2.R", "athena_diffusion/andfex09/andfex09.in"
     )
 
 
@@ -70,15 +81,18 @@ def _read_dat_profile(path: Path) -> np.ndarray:
     return np.array(rows, dtype=float)
 
 
-def test_aniiex04_profile_matches_official_dat(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    case_dir = _run(settings, ANII_DECK, "aniiex04")
+def test_aniiex04_profile_matches_official_dat(
+    tmp_path: Path, examples_root: Path, install_root: Path
+) -> None:
+    anii_deck, anii_dat = _anii_example(examples_root)
+    settings = _settings(tmp_path, install_root)
+    case_dir = _run(settings, anii_deck, "aniiex04")
 
     structure = read_structure(case_dir / "aniiex04_1.str")
     assert structure.dimension == 1
     assert structure.triangle_count == 0
 
-    reference = _read_dat_profile(ANII_DAT)
+    reference = _read_dat_profile(anii_dat)
     assert reference.shape == (101, 2), reference.shape
     # 官方 .dat 的 Boron 列 = code 5（Q 记录自述 "Boron"）
     depth, values = structure.depth, structure.field(5)
@@ -111,9 +125,12 @@ def test_aniiex04_profile_matches_official_dat(tmp_path: Path) -> None:
     assert profile["code"] in {5, 151, 72}
 
 
-def test_andfex09_diffusion_profile_smoke(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    case_dir = _run(settings, ANDF_DECK, "andfex09")
+def test_andfex09_diffusion_profile_smoke(
+    tmp_path: Path, examples_root: Path, install_root: Path
+) -> None:
+    andf_deck = _andf_example(examples_root)
+    settings = _settings(tmp_path, install_root)
+    case_dir = _run(settings, andf_deck, "andfex09")
 
     structure = read_structure(case_dir / "andfex09_1.str")
     assert structure.dimension == 1

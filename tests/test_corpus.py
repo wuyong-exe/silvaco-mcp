@@ -2,19 +2,19 @@
 
 需要本机 Silvaco 安装的示例库：
 
-    SILVACO_EXAMPLES=C:/sedatools/examples pytest -m corpus
+    SILVACO_EXAMPLES=<examples 根> pytest -m corpus
 
 语料只读，不改动安装目录；仓库不包含任何 Silvaco 生成文件。
 """
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from silvaco_mcp.config import resolve_examples_root
 from silvaco_mcp.errors import EmptyDataError, NotCurveFile
 from silvaco_mcp.fields import MAGNITUDE_TRIPLETS
 from silvaco_mcp.log import read_curves
@@ -27,18 +27,18 @@ _MAX_ROWS_CHECKED = 200_000
 
 
 def _corpus_root() -> Path | None:
-    raw = os.environ.get("SILVACO_EXAMPLES")
-    if not raw:
-        return None
-    root = Path(raw)
-    return root if root.is_dir() else None
+    root, _source = resolve_examples_root()
+    return root if root is not None and root.is_dir() else None
 
 
 @pytest.fixture(scope="module")
 def corpus() -> Path:
     root = _corpus_root()
     if root is None:
-        pytest.skip("未设置 SILVACO_EXAMPLES 或目录不存在")
+        pytest.skip(
+            "未找到 Silvaco 示例库；设置 SILVACO_EXAMPLES=<examples 根>"
+            "（或 SILVACO_HOME=<安装根>）后重跑 corpus 测试"
+        )
     return root
 
 
@@ -73,7 +73,7 @@ def test_every_log_is_classified(corpus: Path) -> None:
             unusable.append(f"{path}: {error}")
             continue
         parsed += 1
-        if curve_set.diagnostics:
+        if any("p 记录声明" in note for note in curve_set.diagnostics):
             with_diagnostics += 1
         if not expects_curve:
             mismatches.append(f"无 p 记录却被解析: {path}")

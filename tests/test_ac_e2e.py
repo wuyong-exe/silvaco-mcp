@@ -17,18 +17,22 @@ from silvaco_mcp.exec.api import read_results, run_deck
 from silvaco_mcp.log import read_curves
 from silvaco_mcp.metrics import ac
 
+from helpers import require_example
+
 pytestmark = pytest.mark.silvaco
 
-EXAMPLES = Path(r"C:\sedatools\examples\deckbuild")
-DECK = EXAMPLES / "4.2.0.R" / "mesfet" / "mesfetex02" / "mesfetex02.in"
-OFFICIAL = DECK.with_name("mesfetex02_ac.log")
 
-
-def _settings(tmp_path: Path) -> Settings:
+def _settings(tmp_path: Path, install_root: Path) -> Settings:
     return Settings(
-        install_root=Path(r"C:\sedatools"),
+        install_root=install_root,
         workspace_root=tmp_path / "cases",
         job_timeout_s=1800.0,
+    )
+
+
+def _deck(examples_root: Path) -> Path:
+    return require_example(
+        examples_root, "4.2.0.R", "mesfet/mesfetex02/mesfetex02.in"
     )
 
 
@@ -47,9 +51,15 @@ def _run(settings: Settings, deck: Path, case: str) -> Path:
     return settings.case_dir(case)
 
 
-def test_mesfetex02_ac_end_to_end(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    case_dir = _run(settings, DECK, "ac-mesfet")
+def test_mesfetex02_ac_end_to_end(
+    tmp_path: Path, examples_root: Path, install_root: Path
+) -> None:
+    deck = _deck(examples_root)
+    official = deck.with_name("mesfetex02_ac.log")
+    if not official.is_file():
+        pytest.skip(f"示例目录缺少官方对照 log: {official}")
+    settings = _settings(tmp_path, install_root)
+    case_dir = _run(settings, deck, "ac-mesfet")
 
     curves = read_curves(case_dir / "mesfetex02_ac.log")
     assert curves.analysis == "ac"
@@ -62,7 +72,7 @@ def test_mesfetex02_ac_end_to_end(tmp_path: Path) -> None:
     )
 
     # 跨版本逐点对照：官方 5.28.1.R vs 本机 5.30.0.R
-    reference = read_curves(OFFICIAL)
+    reference = read_curves(official)
     assert reference.codes == curves.codes
     for code in curves.codes:
         expected = reference.signal(code).values
@@ -91,10 +101,13 @@ def test_mesfetex02_ac_end_to_end(tmp_path: Path) -> None:
     assert Path(curve_png["path"]).is_file()
 
 
-def test_mesfetex02_ac_rerun_numerically_identical(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    first = _run(settings, DECK, "ac-run1")
-    second = _run(settings, DECK, "ac-run2")
+def test_mesfetex02_ac_rerun_numerically_identical(
+    tmp_path: Path, examples_root: Path, install_root: Path
+) -> None:
+    deck = _deck(examples_root)
+    settings = _settings(tmp_path, install_root)
+    first = _run(settings, deck, "ac-run1")
+    second = _run(settings, deck, "ac-run2")
 
     a = read_curves(first / "mesfetex02_ac.log")
     b = read_curves(second / "mesfetex02_ac.log")

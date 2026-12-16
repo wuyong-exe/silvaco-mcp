@@ -20,23 +20,24 @@ from silvaco_mcp.exec.api import read_results, run_deck
 from silvaco_mcp.exec.results import default_xy
 from silvaco_mcp.log import read_curves
 
+from helpers import require_example
+
 pytestmark = pytest.mark.silvaco
 
-EXAMPLES = Path(r"C:\sedatools\examples\deckbuild\4.2.0.R")
-DECK = EXAMPLES / "optoelectronics" / "optoex03" / "optoex03.in"
-OFFICIAL = DECK.with_name("optoex03.log")
-
-MOS2_TR = EXAMPLES / "mos2" / "mos2ex01" / "mos2ex01_t_tr.log"
-MOS2_DC = EXAMPLES / "mos2" / "mos2ex02" / "mos2ex02_0_01s.log"
-MOS2_DECK = EXAMPLES / "mos2" / "mos2ex02" / "mos2ex02.in"
-BJT_TR = EXAMPLES / "bjt" / "bjtex09" / "bjtex09_tr.log"
+VERSION = "4.2.0.R"
 
 
-def _settings(tmp_path: Path) -> Settings:
+def _settings(tmp_path: Path, install_root: Path) -> Settings:
     return Settings(
-        install_root=Path(r"C:\sedatools"),
+        install_root=install_root,
         workspace_root=tmp_path / "cases",
         job_timeout_s=900.0,
+    )
+
+
+def _deck(examples_root: Path) -> Path:
+    return require_example(
+        examples_root, VERSION, "optoelectronics/optoex03/optoex03.in"
     )
 
 
@@ -55,12 +56,18 @@ def _run(settings: Settings, deck: Path, case: str) -> Path:
     return settings.case_dir(case)
 
 
-def test_optoex03_transient_end_to_end(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    case_dir = _run(settings, DECK, "tr-opto")
+def test_optoex03_transient_end_to_end(
+    tmp_path: Path, examples_root: Path, install_root: Path
+) -> None:
+    deck = _deck(examples_root)
+    official = deck.with_name("optoex03.log")
+    if not official.is_file():
+        pytest.skip(f"示例目录缺少官方对照 log: {official}")
+    settings = _settings(tmp_path, install_root)
+    case_dir = _run(settings, deck, "tr-opto")
 
     curves = read_curves(
-        case_dir / "optoex03.log", deck_text=DECK.read_text(encoding="latin-1")
+        case_dir / "optoex03.log", deck_text=deck.read_text(encoding="latin-1")
     )
     assert curves.analysis == "transient"
     assert curves.points == 14
@@ -68,7 +75,7 @@ def test_optoex03_transient_end_to_end(tmp_path: Path) -> None:
     assert curves.skipped_rows == 0
 
     # 跨版本逐点对照（同码表、同点数）
-    reference = read_curves(OFFICIAL)
+    reference = read_curves(official)
     assert reference.codes == curves.codes
     for code in curves.codes:
         expected = reference.signal(code).values
@@ -91,10 +98,13 @@ def test_optoex03_transient_end_to_end(tmp_path: Path) -> None:
     assert png["y_codes"] == [20, 21]
 
 
-def test_optoex03_rerun_numerically_identical(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    first = _run(settings, DECK, "tr-run1")
-    second = _run(settings, DECK, "tr-run2")
+def test_optoex03_rerun_numerically_identical(
+    tmp_path: Path, examples_root: Path, install_root: Path
+) -> None:
+    deck = _deck(examples_root)
+    settings = _settings(tmp_path, install_root)
+    first = _run(settings, deck, "tr-run1")
+    second = _run(settings, deck, "tr-run2")
 
     a = read_curves(first / "optoex03.log")
     b = read_curves(second / "optoex03.log")
@@ -113,23 +123,29 @@ def test_optoex03_rerun_numerically_identical(tmp_path: Path) -> None:
     assert differing[0][0].startswith("# This file was created by ATLAS version")
 
 
-def test_shipped_transient_and_dc_logs() -> None:
+def test_shipped_transient_and_dc_logs(examples_root: Path) -> None:
     """官方自带日志：瞬态有 61；同目录无 61 的是 DC 段。"""
+    base = examples_root / "deckbuild" / VERSION
+    mos2_tr = base / "mos2" / "mos2ex01" / "mos2ex01_t_tr.log"
+    mos2_dc = base / "mos2" / "mos2ex02" / "mos2ex02_0_01s.log"
+    mos2_deck = base / "mos2" / "mos2ex02" / "mos2ex02.in"
+    bjt_tr = base / "bjt" / "bjtex09" / "bjtex09_tr.log"
+
     for path, points, codes in (
-        (MOS2_TR, 235, 15),
-        (BJT_TR, 124, 27),
+        (mos2_tr, 235, 15),
+        (bjt_tr, 124, 27),
     ):
         if not path.is_file():
-            pytest.skip(f"本机没有官方日志 {path}")
+            pytest.skip(f"示例库缺少官方日志 {path}")
         curve_set = read_curves(path)
         assert curve_set.analysis == "transient", path.name
         assert curve_set.points == points, path.name
         assert len(curve_set.codes) == codes, path.name
 
-    if not MOS2_DC.is_file():
-        pytest.skip(f"本机没有官方日志 {MOS2_DC}")
+    if not mos2_dc.is_file():
+        pytest.skip(f"示例库缺少官方日志 {mos2_dc}")
     dc = read_curves(
-        MOS2_DC, deck_text=MOS2_DECK.read_text(encoding="latin-1")
+        mos2_dc, deck_text=mos2_deck.read_text(encoding="latin-1")
     )
     assert dc.analysis == "dc"
     assert dc.suspected_transient

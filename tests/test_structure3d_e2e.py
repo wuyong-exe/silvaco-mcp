@@ -20,21 +20,23 @@ from silvaco_mcp.fields import STRUCTURE_FIELDS, describe_structure_code
 from silvaco_mcp.log import read_curves
 from silvaco_mcp.structure import read_structure
 
+from helpers import require_example
+
 pytestmark = pytest.mark.silvaco
 
-EXAMPLES = Path(r"C:\sedatools\examples\deckbuild\4.2.0.R")
-DECK = EXAMPLES / "diode" / "diodeex06" / "diodeex06.in"
-OFFICIAL_LOG = DECK.with_name("diodeex06.log")
-ANII_EXP = EXAMPLES / "athena_implant" / "aniiex04" / "aniiex04_1.exp"
-SIC_EXP = EXAMPLES / "sic" / "sicex04" / "sicex04_0.exp"
+VERSION = "4.2.0.R"
 
 
-def _settings(tmp_path: Path) -> Settings:
+def _settings(tmp_path: Path, install_root: Path) -> Settings:
     return Settings(
-        install_root=Path(r"C:\sedatools"),
+        install_root=install_root,
         workspace_root=tmp_path / "cases",
         job_timeout_s=1800.0,
     )
+
+
+def _deck(examples_root: Path) -> Path:
+    return require_example(examples_root, VERSION, "diode/diodeex06/diodeex06.in")
 
 
 def _run(settings: Settings, deck: Path, case: str) -> Path:
@@ -52,9 +54,15 @@ def _run(settings: Settings, deck: Path, case: str) -> Path:
     return settings.case_dir(case)
 
 
-def test_diodeex06_3d_end_to_end(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    case_dir = _run(settings, DECK, "d3-diode")
+def test_diodeex06_3d_end_to_end(
+    tmp_path: Path, examples_root: Path, install_root: Path
+) -> None:
+    deck = _deck(examples_root)
+    official_log = deck.with_name("diodeex06.log")
+    if not official_log.is_file():
+        pytest.skip(f"示例目录缺少官方对照 log: {official_log}")
+    settings = _settings(tmp_path, install_root)
+    case_dir = _run(settings, deck, "d3-diode")
 
     structure = read_structure(case_dir / "diodeex06.str")
     assert structure.dimension == 3
@@ -81,7 +89,7 @@ def test_diodeex06_3d_end_to_end(tmp_path: Path) -> None:
 
     # 跨版本 log 对照（官方 5.22.1.R vs 本机 5.30.0.R）
     ours = read_curves(case_dir / "diodeex06.log")
-    reference = read_curves(OFFICIAL_LOG)
+    reference = read_curves(official_log)
     assert ours.points == 20
     assert ours.codes == reference.codes
     for code in ours.codes:
@@ -103,13 +111,16 @@ def test_diodeex06_3d_end_to_end(tmp_path: Path) -> None:
     assert not (kinds & {"materials", "field"}), read["pngs"]
 
 
-def test_exp_examples_parse(tmp_path: Path) -> None:
-    if not (ANII_EXP.is_file() and SIC_EXP.is_file()):
-        pytest.skip("本机没有 .exp 示例")
+def test_exp_examples_parse(tmp_path: Path, examples_root: Path) -> None:
+    base = examples_root / "deckbuild" / VERSION
+    anii_exp = base / "athena_implant" / "aniiex04" / "aniiex04_1.exp"
+    sic_exp = base / "sic" / "sicex04" / "sicex04_0.exp"
+    if not (anii_exp.is_file() and sic_exp.is_file()):
+        pytest.skip(f"示例库缺少 .exp 示例（{anii_exp.name} / {sic_exp.name}）")
     case = tmp_path / "case"
     case.mkdir()
-    (case / "aniiex04_1.exp").write_bytes(ANII_EXP.read_bytes())
-    (case / "sicex04_0.exp").write_bytes(SIC_EXP.read_bytes())
+    (case / "aniiex04_1.exp").write_bytes(anii_exp.read_bytes())
+    (case / "sicex04_0.exp").write_bytes(sic_exp.read_bytes())
 
     result = read_extract(case)
     by_source = {curve.source: curve for curve in result.curves}
@@ -120,5 +131,5 @@ def test_exp_examples_parse(tmp_path: Path) -> None:
     assert sic.x.size == 39
     assert sic.name == "Aluminum vs Depth"
 
-    direct, notes = read_dat_curve(ANII_EXP)
+    direct, notes = read_dat_curve(anii_exp)
     assert direct is not None and direct.x.size == 72 and not notes

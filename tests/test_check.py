@@ -6,7 +6,7 @@ import pytest
 
 from silvaco_mcp.exec.check import check_deck, first_go_target, parse_statements
 
-from helpers import write_sample
+from helpers import require_example, write_sample
 
 MINIMAL_ATLAS = """\
 # minimal atlas deck
@@ -123,10 +123,10 @@ def test_variable_infile_is_not_guessed(tmp_path: Path) -> None:
 
 
 @pytest.mark.corpus
-def test_real_example_deck_is_clean() -> None:
-    path = Path(r"C:\sedatools\examples\deckbuild\4.2.5.R\diode\diodeex01\diodeex01.in")
-    if not path.is_file():
-        pytest.skip("未找到本机示例 deck")
+def test_real_example_deck_is_clean(examples_root: Path) -> None:
+    path = require_example(
+        examples_root, "4.2.5.R", "diode/diodeex01/diodeex01.in"
+    )
     report = check_deck(path)
     assert report.ok
     assert report.simulator == "atlas"

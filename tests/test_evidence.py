@@ -10,28 +10,33 @@ from silvaco_mcp.config import Settings
 from silvaco_mcp.exec.api import read_results, run_deck
 from silvaco_mcp.exec.record import RecordStore, sha256_of
 
-DIODE = Path(r"C:\sedatools\examples\deckbuild\4.2.5.R\diode\diodeex01\diodeex01.in")
+from helpers import require_example
 
 pytestmark = pytest.mark.silvaco
 
 
-def _settings(tmp_path: Path) -> Settings:
+def _settings(tmp_path: Path, install_root: Path) -> Settings:
     return Settings(
-        install_root=Path(r"C:\sedatools"),
+        install_root=install_root,
         workspace_root=tmp_path / "cases",
         job_timeout_s=300.0,
     )
 
 
-def test_diode_end_to_end_evidence_chain(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    submitted = run_deck(deck_path=str(DIODE), case="e2e-diode",
+def test_diode_end_to_end_evidence_chain(
+    tmp_path: Path, examples_root: Path, install_root: Path
+) -> None:
+    diode = require_example(
+        examples_root, "4.2.5.R", "diode/diodeex01/diodeex01.in"
+    )
+    settings = _settings(tmp_path, install_root)
+    submitted = run_deck(deck_path=str(diode), case="e2e-diode",
                          wait=True, settings=settings)
     if not submitted.get("ok"):
         pytest.skip(f"本机无法运行 Silvaco: {submitted.get('error')}")
 
     assert submitted["job"]["state"] == "done"
-    assert submitted["record"]["deck"]["sha256"] == sha256_of(DIODE)
+    assert submitted["record"]["deck"]["sha256"] == sha256_of(diode)
 
     read = read_results(case="e2e-diode", settings=settings)
     assert read["ok"]
@@ -57,12 +62,12 @@ def test_diode_end_to_end_evidence_chain(tmp_path: Path) -> None:
     assert store.revalidate(record, Path(settings.workspace_root) / "e2e-diode") == []
 
 
-def test_birdbeak_record_with_benchmark(tmp_path: Path) -> None:
+def test_birdbeak_record_with_benchmark(tmp_path: Path, install_root: Path) -> None:
     """鸟嘴案例：如本地已有跑过的 .str，验证记录与基准挂接可用。"""
     repo = Path(__file__).resolve().parents[1]
     if not (repo / "cases" / "birdbeak" / "anoxex01m.str").is_file():
         pytest.skip("本地无鸟嘴 .str")
-    settings = Settings(install_root=Path(r"C:\sedatools"),
+    settings = Settings(install_root=install_root,
                         workspace_root=repo / "cases")
     read = read_results(case="birdbeak", settings=settings)
     assert read["ok"]
