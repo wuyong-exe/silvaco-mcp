@@ -9,7 +9,9 @@ description: 用 silvaco-mcp 做 Silvaco TCAD 仿真的核心工作流（需求�
 
 ## 0. 先读能力边界
 
-1. 读 `skills/COVERAGE.md`：只有"已验证"的 5 个场景可以标已验证，其余是"未验证/不支持"。
+1. 读 `skills/COVERAGE.md`：只有标"已验证"的场景可以标已验证；"读取已验证"
+   （AC/瞬态/3D/`.exp`）只覆盖产物解析/出图/原语，**不等于新写 deck 的物理结论已验证**，
+   新写 deck 仍按 R4 要参考 deck。1D/3D 结构出口见 `references/structures.md`。
 2. 有 deck 时先跑机器闸门（只读、不改 deck）。**两个工具都要跑**——`check_deck`
    不扫 `extract`，`classify_request.py` 才扫：
 
@@ -20,6 +22,8 @@ python skills/silvaco-core/scripts/classify_request.py <deck.in> --text
 ```
 
 没有 deck（自然语言需求）时，按 `references/gate.md` 的 G1–G5 人工判定。
+AC/瞬态/3D 的 gate 返回 `allow` + warning：脚本不硬拒读取路径，但新写这些领域的
+deck 仍按 R4。
 
 **超界不是"再想想办法"**：按 `references/gate.md` 的 R1–R5 话术处理——要么要参考 deck，
 要么明确拒绝。禁止即兴编一套没验证过的流程。
@@ -44,12 +48,14 @@ python skills/silvaco-core/scripts/classify_request.py <deck.in> --text
 | 请求 | pack |
 |---|---|
 | 工艺：沉积/刻蚀/氧化/扩散/抛光 | `silvaco-athena-process` |
-| 器件：直流 I-V、Vt、理想因子 | `silvaco-atlas-dc` |
+| 器件：直流 I-V、Vt、理想因子；AC/瞬态产物读取 | `silvaco-atlas-dc` |
 | 工艺 → 器件两段 | `silvaco-pipeline` |
+| 结构出口（1D `Coord1D` / 3D `mesh three.d`） | 本文件 `references/structures.md` |
 
 pack 里写清支持的语句/分析、必需产物、指标定义、验证锚、已知坑、超出范围怎么办。
-只有单例验证或未验证的领域（如 implant、AC/transient）一律按 R4 要参考 deck，
-并标 `unverified`。
+只有单例验证或未验证的领域（如 implant、光刻、stress、beam/thermal/optical/mixedmode）
+一律按 R4 要参考 deck，并标 `unverified`。读取已验证的 AC/瞬态/3D 读取路径放行，
+但新写 deck 仍按 R4。
 
 ## 3. 找示例
 

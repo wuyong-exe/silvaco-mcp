@@ -3,8 +3,9 @@
 Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck、提交仿真、
 查询作业、回读结果。设计见 [DESIGN.md](DESIGN.md)。
 
-当前进度：**skill 层第一版（v0.8）**——core 工作流 + 能力边界闸门 + 三个领域包；
-覆盖边界见 [skills/COVERAGE.md](skills/COVERAGE.md)。
+当前进度：**skill 层 v0.9**——core 工作流 + 能力边界闸门 + 三个领域包；
+覆盖边界见 [skills/COVERAGE.md](skills/COVERAGE.md)（AC/瞬态/3D/`.exp` 为“读取已验证”，
+新写这些领域的 deck 仍需参考 deck）。
 
 ## 工具
 

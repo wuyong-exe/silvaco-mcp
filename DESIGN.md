@@ -627,6 +627,8 @@ probe/full 差异与探针目的
 
 > **v0.8 状态**：skill 层第一版落地（`skills/`）——core 八步工作流 + **能力边界闸门**（G1–G5 / R1–R5）+ `athena-process` / `atlas-dc` / `pipeline` 三个 pack；`skills/COVERAGE.md` 登记 5 个已验证场景与全部未验证/不支持项，并明确"73.9% 能启动 ≠ 能做对"。下一步是 gate 专项盲测（超界请求必须按 R1–R5 响应）。
 
+> **v0.9 状态（2026-12-16）**：五轮功能增量（1D `Coord1D`、AC 小信号、瞬态、3D `mesh three.d` 解析、`.exp`）完成后同步 skill 层——`COVERAGE.md` 新增"**读取已验证**"档（AC/瞬态/3D/`.exp`：产物可解析/出图/原语有锚，但不覆盖新写 deck 的物理结论）；`gate.md` 与 `classify_request.py` 对这三类特征改为 `allow` + warning 并新增 3D 识别，`beam`/`thermal`/`optical`/`mixedmode` 仍 R4；新增 `silvaco-core/references/structures.md` 统一 1D/3D 结构出口；三个 pack 同步领域知识与边界。
+
 ---
 
 ## 12. 核心设计原则（一句话各）

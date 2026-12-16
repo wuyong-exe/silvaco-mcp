@@ -35,3 +35,6 @@ python -m silvaco_mcp pipeline deck.in --case m5 --wait --json
 3. **不要手动 splice**：不要把一个 deck 的两段拼成一个文件直接跑——启动器只认第一个 `go`。
 4. **跨段变量不支持**：`set`/`assign`/`$"var"` 一律拒绝，要求显式写出取值。
 5. **只验过 1 例**：mos1ex01。其它工艺→器件案例要先要参考 deck，并标未验证。
+6. **3D 交接未验证**：Athena 段产 3D 结构时 Atlas 段能否消费尚未实测；本轮只登记现状，
+   3D 结构读取/摘要边界见 `../../silvaco-core/references/structures.md`
+   （不出图、`surface_profile` 拒绝）。

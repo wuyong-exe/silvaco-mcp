@@ -22,6 +22,15 @@
 - agent 自算值**只能** `unverified`；声明 `analytic-pass` 等会被 `record_values` 拒绝。
 - `self-consistency-pass` / `analytic-pass` / `benchmark-pass` 只留给能机器复算的内置配方。
 - 没有基准就诚实标 `unverified`；"未验证"不是失败，谎称已验证才是。
+- **读取已验证**（`COVERAGE.md` 的一档）只说明产物能正确解析/出图/原语可用，
+  **不能**把由此得到的派生结论标成已验证；AC/瞬态/3D 的派生量一律 `unverified`。
+
+## 2.1 外部数据文件
+
+- `read_results` / `read_extract` 同时扫描 `*.dat` 与 `*.exp`，两者同构、复用
+  `read_dat_curve`（实验数据 `.exp` 属"读取已验证"，不涉及 deck 闸门）。
+- 产物带创建时间戳行的（瞬态 `.log`、3D `.str`）：重跑一致性的判据是**解析后的数值**，
+  不是文件 sha256。
 
 ## 3. 采样口径必须显式
 

@@ -12,3 +12,8 @@
    指定要读哪份，或按文件名直接 `profile`。
 7. **`tonyplot` 被忽略**：独立模式下只回显一行提示；出图走 `read_results` 的渲染器。
 8. **`extract` 被忽略**：不要用它求厚度/结深；用轮廓原语或配方。
+9. **1D 不是 2D**：`implant`/`diffuse` 的 1D 产物（`Coord1D`）无三角网格，
+   `surface_profile` 显式拒绝；剖面出口是 `profile-<code>.png` + `metrics/profile1d` 原语。
+   新写注入/扩散 deck 仍按 R4 要参考 deck。
+10. **`.exp` 与 `.dat` 同构**：`read_extract` 两者都扫、复用同一解析器；不要把 `.exp`
+    误当成 Athena `.log`（后者没有 `p` 数据记录）。

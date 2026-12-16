@@ -21,3 +21,6 @@
 - 语句名/参数名大小写不敏感；缩写（`depo`、`div`、`struct`）可用，但**同一 deck 内保持一致**。
 - 数值后接单位（`0.5 u.m`、`4.5 minute`）；单位写错不会总是报错，可能静默改变量级。
 - 结构输出语句之前的所有步骤决定最终形貌；一个 deck 多个 `structure outf=` 会按顺序写多份。
+- `implant`/`diffus` 的 1D 产物读取已验证，但**新写注入/扩散 deck 仍按 R4 要参考 deck**
+  （仅 aniiex04 / andfex09 各 1 例部分验证）；bca/monte/倾斜注入等变体未验证。
+- 1D `Coord1D` 产物出口见 `../../silvaco-core/references/structures.md`。
