@@ -4,7 +4,8 @@
 
 - 标量 extract 结果写入 ``results.final``：每行 ``name=value``，后跟空行；
 - 带 ``outfile=`` 的曲线 extract 写成 ``.dat``：4 行头 + 两列数据，
-  ``no.header`` 时只有两列；
+  ``no.header`` 时只有两列；实验数据 ``.exp`` 与 ``.dat`` 同构（实测
+  aniiex04_1.exp / sicex04_0.exp），复用同一个解析器；
 - ``.log`` 文件里**没有** extract 结果。
 
 因此这里按 ``results.final`` → ``.dat`` → stdout 的顺序取，且 stdout 只在
@@ -188,8 +189,12 @@ def read_extract(
     else:
         result.notes.append("未找到 results.final（可能没有标量 extract，或未被写出）")
 
-    for dat in sorted(case_dir.glob("*.dat")):
-        curve, notes = read_dat_curve(dat)
+    curve_files = sorted(
+        [*case_dir.glob("*.dat"), *case_dir.glob("*.exp")],
+        key=lambda path: path.name,
+    )
+    for curve_path in curve_files:
+        curve, notes = read_dat_curve(curve_path)
         result.notes.extend(notes)
         if curve is not None:
             result.curves.append(curve)

@@ -103,3 +103,32 @@ def test_read_extract_notes_missing_results_final(tmp_path: Path) -> None:
     result = read_extract(case)
     assert result.scalars == []
     assert any("results.final" in note for note in result.notes)
+
+
+def test_exp_curve_is_read_like_dat(tmp_path: Path, fixtures: Path) -> None:
+    """实验数据 .exp 与 .dat 同构：复用 read_dat_curve，不另写解析器。"""
+    case = tmp_path / "case"
+    case.mkdir()
+    (case / "curve.exp").write_bytes((fixtures / "curve.exp").read_bytes())
+
+    result = read_extract(case)
+
+    curves = [curve for curve in result.curves if curve.source == "curve.exp"]
+    assert len(curves) == 1
+    curve = curves[0]
+    assert curve.name == "Boron vs Depth"
+    assert curve.x_label == "Depth"
+    assert curve.y_label == "Boron"
+    assert list(curve.x) == [0.1, 0.2, 0.3]
+    assert list(curve.y) == [1.0e17, 2.0e17, 1.5e17]
+
+
+def test_dat_and_exp_are_both_scanned(tmp_path: Path, fixtures: Path) -> None:
+    case = tmp_path / "case"
+    case.mkdir()
+    (case / "a.dat").write_bytes((fixtures / "curve.exp").read_bytes())
+    (case / "b.exp").write_bytes((fixtures / "curve.exp").read_bytes())
+
+    result = read_extract(case)
+
+    assert sorted(curve.source for curve in result.curves) == ["a.dat", "b.exp"]
