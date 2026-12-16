@@ -13,7 +13,7 @@
 | `solve init` | 初始化 | — | 零偏 |
 | `solve v<electrode>=… vstep=… vfinal=… name=…` | 直流扫描 | 见下 | `name=` 决定 log 曲线名 |
 | `solve ac freq=…` | 小信号 AC | 频率 / `fstep` / `nf` 等 | 读取已验证；新写 deck 仍需参考 deck |
-| `solve tran tstep=… tfinal=…` / `transient` | 瞬态 | 时间步进 | 读取已验证；缺码 61 时默认出图拒绝 |
+| `solve tran tstep=… tfinal=…` / `transient` | 瞬态 | 时间步进 | 读取已验证；也识别 `tfinal`/`tstep`/`tstop`/`ramptime`；缺码 61 时默认出图拒绝 |
 | `log outf=<名>.log` | 记录曲线 | 纯文件名 | 与 `solve` 配合 |
 | `save outf=<名>.str` | 保存结构 | 纯文件名 | 2D 正常；3D 可解析/摘要但本轮不出图 |
 | `output` | 输出控制 | — | — |

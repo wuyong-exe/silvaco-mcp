@@ -32,7 +32,7 @@
 | atlas-dc | diode I-V | **已验证** | `diode.ideality@1` 解析自证 | `tests/test_recipes.py` | 低注入区适用 |
 | atlas-dc | MOS Id-Vg / Vt | **已验证** | `tests/data/mos1ex01_benchmark.json`（Vt tol 0.2 V，官方 5.22.1.R） | `tests/test_vt.py`、`tests/test_m5_e2e.py` | 跨版本容差从宽 |
 | atlas-dc | 交流（`solve ac`） | **读取已验证** | `mesfetex02`：S 参数直读 + 跨版本 33 码 × 21 频点最大相对差 1e-8；同版本重跑数值逐点相同（仅时间戳行不同） | `tests/test_ac.py`、`tests/test_ac_e2e.py` | `analysis="ac"`，频点码 40，S 码 `811/911…822/922`；默认横轴 40 + S11/S21 实虚部、`log_x`。读取/分类/出图/复数原语（Y 矩阵、Y→S、无源/互易）已验证；**新写 AC deck 的物理结论仍需配方或参考 deck**；无内置配方，派生量一律 `unverified` |
-| atlas-dc | 瞬态（`solve tran`/transient） | **读取已验证** | `optoex03`：18 码 × 14 点最大相对差 4e-11；同版本重跑数值逐点相同、仅时间戳行不同（备选长锚 451 s，198 点 / 10 码） | `tests/test_transient.py`、`tests/test_transient_e2e.py` | 按码 61（Time）判定；默认横轴 61。缺 61 且 deck 含时间步进 → `suspected_transient=True`，**默认出图拒绝猜横轴**（DC 段也保守拒绝），显式 `x_code` 可出图。原语（稳态/上升/下降/过冲/调节）已验证但结果 `unverified`；**新写 deck 仍需参考 deck**；**重跑闸门比解析值，不比 sha256** |
+| atlas-dc | 瞬态（`solve tran`/transient，含 `tfinal`/`tstep`/`tstop`/`ramptime` 时间步进） | **读取已验证** | `optoex03`：18 码 × 14 点最大相对差 4e-11；同版本重跑数值逐点相同、仅时间戳行不同（备选长锚 451 s，198 点 / 10 码） | `tests/test_transient.py`、`tests/test_transient_e2e.py` | 按码 61（Time）判定；默认横轴 61。缺 61 且 deck 含时间步进 → `suspected_transient=True`，**默认出图拒绝猜横轴**（DC 段也保守拒绝），显式 `x_code` 可出图。原语（稳态/上升/下降/过冲/调节）已验证但结果 `unverified`；**新写 deck 仍需参考 deck**；**重跑闸门比解析值，不比 sha256** |
 | atlas-dc | 击穿 / 碰撞电离（`impact`） | **未验证** | 参考 deck + 人工复核 | — | 无解析锚 |
 | atlas-dc | 光电 / beam / thermal / mixedmode | **未验证** | 参考 deck + 人工复核 | — | AC/瞬态已移出此项，见上两行 |
 | pipeline | athena → atlas | **部分验证（1 例）** | `tests/test_m5_e2e.py`（mos1ex01） | `tests/test_m5_e2e.py` | 语料 ≥200 个相邻组合，只验 1 例 |

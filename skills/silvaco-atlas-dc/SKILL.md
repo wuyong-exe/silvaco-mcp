@@ -10,7 +10,8 @@ description: Silvaco Atlas 器件仿真的领域包：支持 mesh/region/electro
 ## 适用范围
 
 - **已验证**：diode I-V（理想因子）、MOS Id-Vg / Vt（mos1ex01）。
-- **读取已验证**：AC 小信号（`solve ac`）、瞬态（`solve tran`/transient）——
+- **读取已验证**：AC 小信号（`solve ac`）、瞬态（`solve tran`/transient，或含
+  `tfinal`/`tstep`/`tstop`/`ramptime` 时间步进）——
   产物解析/分类/默认出图/数学原语有锚 + 测试；**新写这些领域的 deck 仍按 R4 要参考
   deck**，派生结论一律 `unverified`。
 - **未验证**（R4）：击穿/碰撞电离、beam、thermal、optical、mixedmode。

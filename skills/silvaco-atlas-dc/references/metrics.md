@@ -55,6 +55,9 @@ python -m silvaco_mcp results --case <case> \
     → `analysis="dc"` 且 `suspected_transient=True`（无法区分"缺 61 的瞬态"与"同 deck
     的 DC 段"，所以 `default_xy` **拒绝猜横轴**，DC 段也保守拒绝）；
   - 其余 → `dc`。
+- deck 特征识别（gate）与日志判定口径对齐：`solve tran`/`transient`，或非注释行含
+  `tfinal`/`tstep`/`tstop`/`ramptime` 都算瞬态特征；真实瞬态 deck 常只写
+  `solve dt=… tfinal=…` 而不写 `tran`。
 - 默认出图：横轴码 `61`，纵轴电流码；有 `suspected_transient` 时拒绝默认出图
   （`read_results` 写 note；CLI `inspect --png` 返回 5），显式 `x_code`/`--x` 可出图。
 - 原语（`metrics/transient.py`，均为数学原语，返回带 `definition`）：

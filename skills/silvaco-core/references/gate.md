@@ -41,7 +41,8 @@
 
 - **AC 小信号**（`solve ac`）：读取/分类/默认出图（码 40 频点 + S11/S21 实虚部，
   `log_x`）/`metrics.ac` 复数原语（Y 矩阵、Y→S、无源/互易）。无内置配方。
-- **瞬态**（`solve tran`/`transient`）：按码 61（Time）判定；默认横轴 61。
+- **瞬态**（`solve tran`/`transient`，或 deck 含 `tfinal`/`tstep`/`tstop`/`ramptime`
+  时间步进语句）：按码 61（Time）判定；默认横轴 61。
   缺 61 且 deck 含时间步进 → `suspected_transient`，**拒绝默认出图**（显式 `x_code`
   可出图）；`metrics.transient` 原语。**重跑闸门比解析值，不比 sha256**。
 - **3D 结构**（`mesh three.d` / `z.mesh`）：摘要与材料分层统计可读；**不出图**

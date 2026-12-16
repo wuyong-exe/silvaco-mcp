@@ -52,7 +52,12 @@ ATLAS_UNVERIFIED = {
 #: "读已有产物"与"新写 deck"，硬拒会误挡读取路径；新写约束由 gate.md/pack 要求 agent。
 ATLAS_READ_VERIFIED = {
     "ac": r"(?im)^\s*(solve\s+ac|ac\s)",
-    "transient": r"(?im)^\s*(solve\s+tran|transient\b|tran\s)",
+    # 瞬态特征与 log.py 的 _deck_is_transient 对齐：
+    # solve tran / tran / transient，或非注释行含时间步进关键字。
+    "transient": (
+        r"(?im)^\s*(?:solve\s+tran\b|tran\b|"
+        r"[^#\n]*\b(?:tfinal|tstep|tstop|ramptime|transient)\b)"
+    ),
     "3d": r"(?im)^\s*(mesh\s+three\.d\b|z\.mesh\b)",
 }
 

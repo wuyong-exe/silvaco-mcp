@@ -185,6 +185,10 @@ def test_gate_read_verified_allow_with_warnings() -> None:
             "ac", ("读取已验证", "新写 deck 仍需参考 deck")),
         "go atlas\nsolve tran tstep=1e-9\nquit\n": (
             "transient", ("读取已验证", "新写 deck 仍需参考 deck")),
+        "go atlas\nsolve dt=1e-6 tfinal=0.001\nquit\n": (
+            "transient", ("读取已验证", "新写 deck 仍需参考 deck")),
+        "go atlas\nsolve ramp=1 ramptime=1e-9 tstop=10e-9 tstep=1e-12\nquit\n": (
+            "transient", ("读取已验证", "新写 deck 仍需参考 deck")),
         "go atlas\nmesh three.d\nz.mesh l=0 spacing=0.1\nquit\n": (
             "3d", ("读取已验证", "新写 deck 仍需参考 deck",
                    "出图与 surface_profile 不支持")),
@@ -197,6 +201,15 @@ def test_gate_read_verified_allow_with_warnings() -> None:
         joined = "\n".join(result["warnings"])
         for fragment in expected:
             assert fragment in joined, (feature, joined)
+
+
+def test_gate_transient_time_keywords_ignore_comments() -> None:
+    """时间步进关键字在非注释行触发瞬态读取已验证；注释行不触发。"""
+    result = classify_request.classify(
+        "go atlas\nsolve init\n# tstep=1e-9 tfinal=1e-6\nquit\n"
+    )
+    assert result["action"] == "allow"
+    assert result.get("read_verified") is None, result
 
 
 def test_gate_unverified_domains_still_require_reference() -> None:
