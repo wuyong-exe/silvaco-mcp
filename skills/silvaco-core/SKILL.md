@@ -6,6 +6,8 @@ description: 用 silvaco-mcp 做 Silvaco TCAD 仿真的核心工作流（需求�
 # silvaco-core
 
 本 skill 是**入口**。先判边界，再按流程做；具体领域细节交给 pack。
+下文 `<SKILL_DIR>` 指本 skill 目录（如 `skills/silvaco-core`）；`python -m silvaco_mcp`
+需先 `pip install -e .`，命令不依赖当前工作目录在仓库根。
 
 ## 0. 先读能力边界
 
@@ -17,9 +19,14 @@ description: 用 silvaco-mcp 做 Silvaco TCAD 仿真的核心工作流（需求�
 
 ```bash
 python -m silvaco_mcp check <deck.in>
-python skills/silvaco-core/scripts/classify_request.py <deck.in> --text
+python <SKILL_DIR>/scripts/classify_request.py <deck.in> --text
 # 退出码：0 allow / 2 require_reference / 3 reject
 ```
+
+3. 开工前做环境检查：`python -m silvaco_mcp detect --json`。若 `issues` 提示未找到
+   安装根或示例库，询问用户路径并设置 `SILVACO_HOME`（安装根）/ `SILVACO_EXAMPLES`
+   （示例库 `examples` 根）。**案例库是可选知识源**：缺失不影响执行已有 deck；
+   新写 deck 走 R4 请用户提供参考 deck，不猜路径、不编造示例。
 
 没有 deck（自然语言需求）时，按 `references/gate.md` 的 G1–G5 人工判定。
 AC/瞬态/3D 的 gate 返回 `allow` + warning：脚本不硬拒读取路径，但新写这些领域的
@@ -60,11 +67,13 @@ pack 里写清支持的语句/分析、必需产物、指标定义、验证锚�
 ## 3. 找示例
 
 ```bash
-python skills/silvaco-core/scripts/find_examples.py --solver athena --statement polish
-python skills/silvaco-core/scripts/find_examples.py --keyword "soft polish" --limit 10
+python <SKILL_DIR>/scripts/find_examples.py --solver athena --statement polish
+python <SKILL_DIR>/scripts/find_examples.py --keyword "soft polish" --limit 10
 ```
 
-示例只是候选：找到后仍要过 gate，且不得假设"示例能跑 = 本机能跑"。
+示例库路径按 `--root` > `SILVACO_EXAMPLES` > `SILVACO_HOME/examples` > 自动探测解析；
+库不存在时脚本 exit 2 并提示配置（不会返回空列表冒充"无匹配"）。案例库缺失时按 R4
+请用户提供参考 deck。示例只是候选：找到后仍要过 gate，且不得假设"示例能跑 = 本机能跑"。
 用法与坑见 `references/examples-search.md`。
 
 ## 4. 硬规则

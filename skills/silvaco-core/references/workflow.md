@@ -1,7 +1,19 @@
 # 工作流细则（core）
 
-配套：`SKILL.md`、`gate.md`、`evidence.md`。所有命令在 `C:\Agent\sivalco-mcp` 下执行，
-或先 `pip install -e .` 后用 `python -m silvaco_mcp`。
+配套：`SKILL.md`、`gate.md`、`evidence.md`。命令不依赖当前工作目录在仓库根：
+`python -m silvaco_mcp` 需先 `pip install -e .`；skill 内脚本用相对 skill 目录的
+`python <SKILL_DIR>/scripts/...`（`<SKILL_DIR>` 指本 skill 目录，如 `skills/silvaco-core`）。
+
+## 0. 初始化 / 环境检查
+
+开工先跑 `python -m silvaco_mcp detect --json`（或 `detect`），确认：
+
+- **安装根**：`SILVACO_HOME` 或自动探测；未找到时询问用户安装路径并设置 `SILVACO_HOME`。
+- **示例库**：`SILVACO_EXAMPLES`（指向 `examples` 根）或由 `SILVACO_HOME/examples` 推导/探测；
+  返回里 `examples` 与 `examples_source` 标明来源，缺失时 `issues` 会提示。
+- **案例库是可选知识源**：缺失不影响执行已有 deck；要新写 deck 时按 R4 请用户提供
+  参考 deck 或示例路径，**不假设开发机路径、不猜路径、不编造示例**。
+- 安装根与示例库是两套独立路径（用户可能只装运行时、示例库在别处），分别解析。
 
 ## 1. 识别输入
 
@@ -15,7 +27,7 @@
 
 ```bash
 python -m silvaco_mcp check deck.in
-python skills/silvaco-core/scripts/classify_request.py deck.in --text
+python <SKILL_DIR>/scripts/classify_request.py deck.in --text
 ```
 
 两个工具**互补**：`check_deck` 不扫 `extract`，`classify_request.py` 覆盖 extract 与

@@ -31,13 +31,18 @@ skills/
 两个脚本都是**独立可执行**的（不依赖 `silvaco_mcp` 包）：
 
 ```bash
-python skills/silvaco-core/scripts/classify_request.py deck.in --text
-python skills/silvaco-core/scripts/find_examples.py --solver athena --statement polish
+python <SKILL_DIR>/scripts/classify_request.py deck.in --text
+python <SKILL_DIR>/scripts/find_examples.py --solver athena --statement polish
 ```
 
+`<SKILL_DIR>` 指本 skill 目录（如 `skills/silvaco-core`），不依赖 cwd 在仓库根。
 `classify_request.py` 退出码：0 allow / 2 require_reference / 3 reject。
 AC/瞬态/3D 特征返回 `allow` + warning（读取已验证；新写 deck 仍按 R4），
 `beam`/`thermal`/`optical`/`mixedmode` 仍返回 `require_reference`。
+
+`find_examples.py` 路径按 `--root` > `SILVACO_EXAMPLES` > `SILVACO_HOME/examples` > 自动探测；
+退出码：0 有匹配 / 0 库存在但无匹配（stderr 提示）/ 2 示例库不存在或未配置。
+案例库是可选知识源：缺失不影响执行已有 deck，新写 deck 按 R4 要参考 deck。
 
 ## 维护规则
 
