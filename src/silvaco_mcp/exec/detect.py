@@ -15,7 +15,13 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..config import CREATE_NO_WINDOW, LAUNCHER_NAME, Settings, load_settings
+from ..config import (
+    CREATE_NO_WINDOW,
+    LAUNCHER_NAME,
+    Settings,
+    load_settings,
+    resolve_examples_root,
+)
 
 #: `<产品> : <状态>` 中可能出现状态词（不同产品大小写不同，统一小写比较）
 STATUS_WORDS = frozenset(
@@ -144,6 +150,7 @@ class InstallInfo:
     license: LicenseInfo
     resources: ResourceInfo
     examples: Path | None = None
+    examples_source: str | None = None
     issues: tuple[str, ...] = ()
 
     @property
@@ -161,6 +168,7 @@ class InstallInfo:
             "license": self.license.as_dict(),
             "resources": self.resources.as_dict(),
             "examples": str(self.examples) if self.examples else None,
+            "examples_source": self.examples_source,
             "issues": list(self.issues),
         }
 
@@ -328,6 +336,28 @@ def _total_memory_gb() -> float | None:
     return None
 
 
+def _resolve_examples_issue(
+    root: Path | None,
+    issues: list[str],
+) -> tuple[Path | None, str]:
+    """解析示例库并写缺失提示（示例库是可选知识源，措辞不暗示安装损坏）。"""
+    candidate, source = resolve_examples_root(install_root=root)
+    if candidate is not None and candidate.is_dir():
+        return candidate, source
+    hint = "示例库是可选知识源：缺失不影响执行已有 deck；新写 deck 需按 R4 提供参考 deck"
+    if source in ("arg", "env") and candidate is not None:
+        issues.append(
+            f"示例库路径不存在或不是目录: {candidate}（来源 {source}）；"
+            f"请修正 SILVACO_EXAMPLES 或用 --root 指定；{hint}"
+        )
+        return None, source
+    where = f"{root / 'examples'}" if root is not None else "常见安装路径"
+    issues.append(
+        f"未找到示例库（{where}）；可设置 SILVACO_EXAMPLES=<examples 根>；{hint}"
+    )
+    return None, "missing"
+
+
 def detect_silvaco(
     settings: Settings | None = None,
     *,
@@ -350,15 +380,18 @@ def detect_silvaco(
     )
     root = settings.install_root
     issues: list[str] = []
+    examples, examples_source = _resolve_examples_issue(root, issues)
 
     if root is None:
-        issues.append(
-            "未找到 Silvaco 安装根；请设置 SILVACO_HOME 或把安装放到常见路径"
+        issues.insert(
+            0,
+            "未找到 Silvaco 安装根；请设置 SILVACO_HOME 或把安装放到常见路径",
         )
         return InstallInfo(
             root=None, launcher=None, simulators={},
             license=LicenseInfo(None, "unknown", 0, False, "未找到安装根"),
-            resources=resources, issues=tuple(issues),
+            resources=resources, examples=examples,
+            examples_source=examples_source, issues=tuple(issues),
         )
 
     launcher = root / "exe" / LAUNCHER_NAME
@@ -381,13 +414,13 @@ def detect_silvaco(
             name=name, versions=versions, executables=executables, banner=banner
         )
 
-    examples = root / "examples"
     return InstallInfo(
         root=root,
         launcher=launcher if launcher.is_file() else None,
         simulators=simulators,
         license=read_license_info(root),
         resources=resources,
-        examples=examples if examples.is_dir() else None,
+        examples=examples,
+        examples_source=examples_source,
         issues=tuple(issues),
     )

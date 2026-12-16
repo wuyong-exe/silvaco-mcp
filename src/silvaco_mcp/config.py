@@ -5,6 +5,7 @@
 | 环境变量 | 含义 | 默认 |
 |---|---|---|
 | `SILVACO_HOME` | 安装根目录 | 常见路径探测 |
+| `SILVACO_EXAMPLES` | 示例库根（`examples` 目录） | `<安装根>/examples` 或自动探测 |
 | `SILVACO_WORKSPACE` | 案例工作区根 | `./cases` |
 | `SILVACO_MAX_CONCURRENCY` | 并发仿真数 | `2` |
 | `SILVACO_JOB_TIMEOUT` | 单任务超时（秒） | `3600` |
@@ -105,6 +106,42 @@ def find_install_root() -> Path | None:
         if (path / "exe" / LAUNCHER_NAME).is_file():
             return path
     return None
+
+
+def resolve_examples_root(
+    explicit: str | Path | None = None,
+    *,
+    install_root: Path | None = None,
+) -> tuple[Path | None, str]:
+    """解析 Silvaco 示例库根（``examples`` 目录），返回 ``(候选路径, 来源)``。
+
+    优先级：显式参数 > ``SILVACO_EXAMPLES`` > ``<安装根>/examples``（推导）
+    > 常见安装根自动探测。来源取值：``arg`` / ``env`` / ``derived`` /
+    ``probed`` / ``missing``。
+
+    显式参数或环境变量指向的路径不存在时仍返回该候选与来源，便于报告配置错误；
+    调用方用 ``path.is_dir()`` 判断是否可用。示例库是可选知识源，缺失不影响
+    执行已有 deck（新写 deck 需按 R4 提供参考 deck）。
+    """
+    if explicit is not None:
+        return Path(explicit), "arg"
+    env_value = os.environ.get("SILVACO_EXAMPLES")
+    if env_value:
+        return Path(env_value), "env"
+    root = install_root
+    source = "derived"
+    if root is None:
+        env_home = os.environ.get("SILVACO_HOME")
+        if env_home:
+            root = Path(env_home)
+        else:
+            root = find_install_root()
+            source = "probed"
+    if root is not None:
+        candidate = root / "examples"
+        if candidate.is_dir():
+            return candidate, source
+    return None, "missing"
 
 
 def load_settings() -> Settings:

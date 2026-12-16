@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from silvaco_mcp.config import Settings
+from silvaco_mcp.config import Settings, resolve_examples_root
 from silvaco_mcp.exec.detect import (
     parse_banner,
     read_license_info,
@@ -117,8 +117,42 @@ def test_read_resources() -> None:
     assert info.suggested_concurrency >= 1
 
 
-def test_detect_without_probe(tmp_path: Path) -> None:
+def test_resolve_examples_root_precedence(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("SILVACO_EXAMPLES", raising=False)
+    monkeypatch.delenv("SILVACO_HOME", raising=False)
+    explicit = tmp_path / "explicit"
+    assert resolve_examples_root(explicit) == (explicit, "arg")
+
+    env_dir = tmp_path / "env_examples"
+    env_dir.mkdir()
+    monkeypatch.setenv("SILVACO_EXAMPLES", str(env_dir))
+    assert resolve_examples_root(explicit) == (explicit, "arg")
+    assert resolve_examples_root() == (env_dir, "env")
+
+
+def test_resolve_examples_root_derived_and_probed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("SILVACO_EXAMPLES", raising=False)
+    monkeypatch.delenv("SILVACO_HOME", raising=False)
+    examples = tmp_path / "examples"
+    examples.mkdir()
+    assert resolve_examples_root(install_root=tmp_path) == (examples, "derived")
+
+    monkeypatch.setattr("silvaco_mcp.config.find_install_root", lambda: tmp_path)
+    assert resolve_examples_root() == (examples, "probed")
+
+
+def test_resolve_examples_root_missing(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("SILVACO_EXAMPLES", raising=False)
+    monkeypatch.delenv("SILVACO_HOME", raising=False)
+    monkeypatch.setattr("silvaco_mcp.config.find_install_root", lambda: None)
+    assert resolve_examples_root() == (None, "missing")
+
+
+def test_detect_without_probe(tmp_path: Path, monkeypatch) -> None:
     """probe_banner=False 时不启动任何进程，只做文件扫描。"""
+    monkeypatch.delenv("SILVACO_EXAMPLES", raising=False)
     exe = tmp_path / "exe" / "silvaco.exe"
     exe.parent.mkdir()
     exe.write_bytes(b"MZ")
@@ -133,13 +167,43 @@ def test_detect_without_probe(tmp_path: Path) -> None:
     assert info.simulators["atlas"].versions == ("5.30.0.R",)
     assert info.simulators["athena"].versions == ()
     assert info.examples is None
+    assert info.examples_source == "missing"
+    assert any(
+        "示例库" in issue and "可选知识源" in issue for issue in info.issues
+    )
 
 
-def test_detect_missing_install() -> None:
+def test_detect_missing_install(monkeypatch) -> None:
+    monkeypatch.delenv("SILVACO_EXAMPLES", raising=False)
+    monkeypatch.setattr("silvaco_mcp.config.find_install_root", lambda: None)
     settings = Settings(install_root=None, workspace_root=Path("cases"))
     info = detect_silvaco(settings, probe_banner=False)
     assert not info.available
     assert info.issues
+
+
+def test_detect_reports_examples_from_env(tmp_path: Path, monkeypatch) -> None:
+    examples = tmp_path / "examples"
+    examples.mkdir()
+    monkeypatch.setenv("SILVACO_EXAMPLES", str(examples))
+    settings = Settings(install_root=tmp_path, workspace_root=tmp_path / "cases")
+    info = detect_silvaco(settings, probe_banner=False)
+    assert info.examples == examples
+    assert info.examples_source == "env"
+    assert not any("未找到示例库" in issue for issue in info.issues)
+
+
+def test_detect_missing_env_examples_reports_issue(
+    tmp_path: Path, monkeypatch
+) -> None:
+    missing = tmp_path / "missing-examples"
+    monkeypatch.setenv("SILVACO_EXAMPLES", str(missing))
+    settings = Settings(install_root=tmp_path, workspace_root=tmp_path / "cases")
+    info = detect_silvaco(settings, probe_banner=False)
+    assert info.examples is None
+    assert info.examples_source == "env"
+    assert any(str(missing) in issue for issue in info.issues)
+    assert any("示例库路径不存在" in issue for issue in info.issues)
 
 
 @pytest.mark.silvaco
