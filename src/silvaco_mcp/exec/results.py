@@ -246,13 +246,18 @@ def compute_values(
             ))
 
     if structure is not None and structure.dimension != 2:
-        # 1D（Coord1D）：氧化/面形配方都按三角网格定义，不适用；剖面指标
-        # 由调用方用 profile1d 原语自算后 record_values（unverified）
+        # 1D（Coord1D）/ 3D：氧化/面形配方按 2D 三角网格定义，不适用
         if notes is not None:
-            notes.append(
-                "1D 结构：氧化类/面形配方不适用，已跳过"
-                "（剖面指标用 profile1d 原语自算）"
-            )
+            if structure.dimension == 1:
+                notes.append(
+                    "1D 结构：氧化类/面形配方不适用，已跳过"
+                    "（剖面指标用 profile1d 原语自算）"
+                )
+            else:
+                notes.append(
+                    "3D 结构：氧化类/面形配方按 2D 截面定义，不适用，已跳过"
+                    "（本轮 3D 不出图；看摘要与材料分层统计）"
+                )
     elif structure is not None:
         str_ref = InputRef(file=str(structure.source), sha256=structure_sha256 or "")
         if _has_oxidation(deck_text):
@@ -367,10 +372,24 @@ def collect_results(
     if collected.structure is not None:
         if collected.structure.dimension == 1:
             _render_profile_1d_result(collected, workspace, field_code, dpi)
+        elif collected.structure.dimension == 3:
+            _report_structure_3d(collected)
         else:
             _render_structure_2d(collected, workspace, field_code, dpi)
 
     return collected
+
+
+def _report_structure_3d(collected: Collected) -> None:
+    """3D 结构：本轮不出图，只留摘要/材料分层统计（由 summarize 给出）。"""
+    structure = collected.structure
+    assert structure is not None
+    collected.notes.append(
+        "3D 结构：本轮不出图（3D 出图待后续）；已跳过 2D 材料图/云图，"
+        "结果给 JSON 摘要与材料分层统计"
+    )
+    if not structure.field_codes:
+        collected.notes.append("3D 结构没有任何场量")
 
 
 def _render_profile_1d_result(
@@ -517,4 +536,34 @@ def summarize(collected: Collected, case_dir: Path) -> dict:
             payload["structure"]["depth_range"] = [
                 float(depth.min()), float(depth.max())
             ]
+        if collected.structure.dimension == 3:
+            structure = collected.structure
+            payload["structure"]["bounds3d"] = list(structure.bounds3d())
+            payload["structure"]["prisms"] = structure.prisms
+            payload["structure"]["z_levels"] = (
+                sorted({float(value) for value in structure.xyz[:, 2]})
+                if structure.xyz is not None else []
+            )
+            payload["structure"]["layer_materials"] = layer_materials(structure)
+            payload["structure"]["diagnostics"] = list(structure.diagnostics)
     return payload
+
+
+def layer_materials(structure: Structure) -> list[dict]:
+    """3D：每个 z 层的节点数与材料分布（按 z 升序）。"""
+    if structure.xyz is None or structure.xyz.size == 0:
+        return []
+    z_values = structure.xyz[:, 2]
+    rows: list[dict] = []
+    for level in sorted({float(value) for value in z_values}):
+        mask = z_values == level
+        counts: dict[str, int] = {}
+        for material in structure.node_materials[mask]:
+            key = str(int(material))
+            counts[key] = counts.get(key, 0) + 1
+        rows.append({
+            "z": level,
+            "nodes": int(mask.sum()),
+            "materials": dict(sorted(counts.items())),
+        })
+    return rows

@@ -29,7 +29,7 @@ from .exec.api import (
 )
 from .exec.check import check_deck
 from .exec.detect import detect_silvaco
-from .exec.results import default_profile_code, default_xy
+from .exec.results import default_profile_code, default_xy, layer_materials
 from .fields import describe_structure_code
 from .log import read_curves
 from .models import CurveSet, Structure
@@ -246,6 +246,13 @@ def _inspect(args: argparse.Namespace) -> int:
         else:
             _print_structure_summary(payload)
         if args.png:
+            if payload.dimension == 3:
+                print(
+                    "出图失败: 3D 结构本轮不出图（3D 出图待后续）；"
+                    "请用 --json 查看 3D 摘要与材料分层统计",
+                    file=sys.stderr,
+                )
+                return 5
             try:
                 if payload.dimension == 1:
                     code = (
@@ -353,6 +360,15 @@ def _structure_summary(structure: Structure) -> dict:
         summary["depth_range"] = [
             float(structure.depth.min()), float(structure.depth.max())
         ]
+    if structure.dimension == 3:
+        summary["bounds3d"] = list(structure.bounds3d())
+        summary["prisms"] = structure.prisms
+        summary["z_levels"] = (
+            sorted({float(value) for value in structure.xyz[:, 2]})
+            if structure.xyz is not None else []
+        )
+        summary["layer_materials"] = layer_materials(structure)
+        summary["diagnostics"] = list(structure.diagnostics)
     return summary
 
 
@@ -398,6 +414,11 @@ def _print_structure_summary(structure: Structure) -> None:
     print(f"类型     structure  ({structure.meta.tool or '?'} {structure.meta.version or '?'})")
     if structure.dimension == 1:
         print(f"维度     1D（Coord1D，无三角网格）  节点 {structure.node_count}")
+    elif structure.dimension == 3:
+        print(
+            f"维度     3D（mesh three.d）  节点 {structure.node_count}"
+            f"  截面三角 {structure.triangle_count}  棱柱 {structure.prisms}"
+        )
     else:
         print(f"节点     {structure.node_count}    三角 {structure.triangle_count}")
     if structure.region_materials:
@@ -407,6 +428,18 @@ def _print_structure_summary(structure: Structure) -> None:
         print(f"电极     {', '.join(structure.electrodes)}")
     if structure.dimension == 1 and structure.depth is not None:
         print(f"深度     0..{float(structure.depth.max()):g} um（0 在表面向下）")
+    elif structure.dimension == 3 and structure.xyz is not None:
+        x0, x1, y0, y1, z0, z1 = structure.bounds3d()
+        print(
+            f"范围     x {x0:g}..{x1:g}   y {y0:g}..{y1:g}   z {z0:g}..{z1:g}"
+        )
+        layers = layer_materials(structure)
+        if layers:
+            print(
+                f"分层     {len(layers)} 层"
+                f"（z {layers[0]['z']:g}..{layers[-1]['z']:g}，"
+                f"每层 {layers[0]['nodes']} 节点）"
+            )
     else:
         x0, x1, y0, y1 = structure.bounds()
         print(f"范围     x {x0:g}..{x1:g}   y {y0:g}..{y1:g}")
