@@ -68,7 +68,7 @@ pack 里写清支持的语句/分析、必需产物、指标定义、验证锚�
 
 ```bash
 python <SKILL_DIR>/scripts/find_examples.py --solver athena --statement polish
-python <SKILL_DIR>/scripts/find_examples.py --keyword "soft polish" --limit 10
+python <SKILL_DIR>/scripts/find_examples.py --keyword polish --limit 10
 ```
 
 示例库路径按 `--root` > `SILVACO_EXAMPLES` > `SILVACO_HOME/examples` > 自动探测解析；

@@ -19,7 +19,7 @@ python <SKILL_DIR>/scripts/find_examples.py --solver athena
 python <SKILL_DIR>/scripts/find_examples.py --solver athena --statement polish
 
 # 按关键词（全文，大小写不敏感）
-python <SKILL_DIR>/scripts/find_examples.py --keyword "soft polish" --limit 10
+python <SKILL_DIR>/scripts/find_examples.py --keyword polish --limit 10
 
 # 显式指定示例库根
 python <SKILL_DIR>/scripts/find_examples.py --root <examples 根> --solver atlas

@@ -6,7 +6,7 @@
 
     python find_examples.py --solver athena
     python find_examples.py --statement polish --solver athena
-    python find_examples.py --keyword "soft polish" --limit 10
+    python find_examples.py --keyword polish --limit 10
 
 路径解析优先级：``--root`` > ``SILVACO_EXAMPLES`` > ``SILVACO_HOME/examples``
 > 常见安装路径自动探测。输出 JSON 对象（含 ``root`` / ``root_source`` /
