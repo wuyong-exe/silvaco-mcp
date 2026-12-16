@@ -11,7 +11,7 @@ Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck�
 
 | 工具 | 作用 | 副作用 |
 |---|---|---|
-| `detect_silvaco` | 安装根、版本、产品授权状态、授权类型、算力 | 只读（会执行 `-h`） |
+| `detect_silvaco` | 安装根、示例库及来源、版本、产品授权状态、授权类型、算力 | 只读（会执行 `-h`） |
 | `check_deck` | deck 静态检查（lint，不执行） | 只读 |
 | `run_deck` | 提交 deck 到案例工作区并异步执行 | 起进程、占算力 |
 | `get_job_status` | 作业状态、stdout 尾部、失败诊断 | 只读 |
@@ -107,10 +107,16 @@ silvaco-mcp            # stdio
 | 变量 | 含义 | 默认 |
 |---|---|---|
 | `SILVACO_HOME` | 安装根 | 探测常见路径 |
+| `SILVACO_EXAMPLES` | 示例库根（`examples` 目录） | `<安装根>/examples` 或自动探测 |
 | `SILVACO_WORKSPACE` | 案例工作区 | `./cases` |
 | `SILVACO_MAX_CONCURRENCY` | 并发仿真数；不设置时自动建议并封顶 2 | 自动 |
 | `SILVACO_JOB_TIMEOUT` | 单任务超时（秒） | `3600` |
 | `SILVACO_MAX_RETRIES` | 进程启动失败的重试上限（求解失败不重试） | `2` |
+
+初始化时先运行 `python -m silvaco_mcp detect`（或 MCP `detect_silvaco`）：
+返回会报告安装根、示例库及来源（`arg`/`env`/`derived`/`probed`/`missing`），
+缺失时在 `issues` 中给出可操作提示。安装根与示例库是**两套独立路径**，可以只装运行时；
+示例库是**可选知识源**——缺失不影响执行已有 deck，新写 deck 按 R4 请用户提供参考 deck。
 
 ## 命令行
 
@@ -151,7 +157,7 @@ cases/<case>/
 
 ```bash
 pytest -m "not corpus and not silvaco"                       # 无需 Silvaco
-SILVACO_EXAMPLES=C:/sedatools/examples pytest -m corpus      # 真实语料回归
+SILVACO_EXAMPLES=<examples 根> pytest -m corpus              # 真实语料回归
 pytest -m silvaco                                            # 本机安装探测
 ```
 
