@@ -75,7 +75,8 @@ deck 与产物的 sha256、作业关联、派生值信封。每个派生值携�
   置 `suspected_transient`，**默认出图拒绝猜横轴**并要求显式指定（同 deck 的
   DC 段也会如此，这是有意的保守）。`metrics/transient` 给稳态/上升/下降/
   过冲/调节时间原语。重跑闸门**比对解析后的数值**，不能比 `.log` 的 sha256
-  （实测数值逐点相同，仅创建时间戳不同）。
+  （实测数值逐点相同，仅创建时间戳不同）。3D `.str` 同样带创建时间戳，
+  重跑闸门也按解析后的数值比对。
 - **3D 结构（Atlas `mesh three.d`）支持解析与摘要，3D 出图待后续**：
   `dimension=3`，节点按 z 层展开（`xy` 保持 `(N,2)`，`xyz` 为 `(N,3)`），
   新增 `bounds3d()` 与 `prisms`；`read_results` / `inspect --json` 给

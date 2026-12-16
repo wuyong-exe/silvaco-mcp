@@ -361,6 +361,11 @@ Athena 的 `line x loc=0..1` 一维网格（implant/diffusion 的自然产物）
 - 判定 3D：出现 `Z` 或 `P` 记录，或 `c` 的 z 值非 0；纯几何 2D 不会出现这些；
 - `_check_magnitudes`（2D 的 `|J|=hypot(Jx,Jy)`）对 3D 跳过（3D 可能有 z 分量）。
 
+**重跑确定性**：3D `.str` 与瞬态 `.log` 一样带第 2 行创建时间戳；
+实测两次运行字节**只差这一行**，几何（`xy`/`xyz`/`triangles`）与全部场量
+逐点 0 差（testing 2026-12-16 复核）。**3D 的重跑闸门同样比对解析后的数值，
+不能比 `.str` 的 sha256**（与 1D/2D/CMP 的 `.str` 逐字节结论不同）。
+
 **跨版本**：官方 `diodeex06.log` 为 ATLAS **5.22.1.R**，本机 5.30.0.R；
 20 点 / 6 码一致，最大相对差 **8.6e-10**（`tests/test_structure3d_e2e.py`，
 容差 1e-5）。3D `.str` 无官方对照，只用实测记录结构锚定。
