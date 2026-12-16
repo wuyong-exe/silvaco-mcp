@@ -5,6 +5,8 @@
 - ``c`` 的节点 id 从 1 开始，``n`` 的节点 id 从 0 开始，两者差 1
 - ``t`` 的节点 id 引用 ``c`` 的 1-based id，``-1024`` 表示无邻居
 - 保存了哪些场量取决于 deck 的 ``save`` 语句，**不能假设字段齐全**
+- 3D（``mesh three.d``）：``c`` 是截面节点（z=0），``Z`` 记录给 z 层，
+  ``n`` 每个截面节点每层一条（码 600 是层号），``P`` 记录是三棱柱单元
 """
 
 from __future__ import annotations
@@ -32,6 +34,8 @@ _MAGNITUDE_RTOL = 2e-3
 _MAGNITUDE_ATOL_FRACTION = 1e-6
 #: ``Q <code> <n> <name> ...``，name 可能是单 token 或引号包起来的多词
 _Q_NAME = re.compile(r'^Q\s+\d+\s+\d+\s+(?:"([^"]*)"|(\S+))')
+#: 3D 的层号码（实测：diodeex06 的 n 记录里为 1..L）
+_LAYER_CODE = 600
 
 
 def read_structure(path: Path | str) -> Structure:
@@ -39,17 +43,20 @@ def read_structure(path: Path | str) -> Structure:
     source = Path(path)
     tool: str | None = None
     comments: list[str] = []
-    coordinates: dict[int, tuple[float, float]] = {}
+    coordinates: dict[int, tuple[float, float, float]] = {}
     triangles_raw: list[tuple[int, int, int]] = []
     triangle_regions: list[int] = []
     node_values: dict[int, tuple[float, ...]] = {}
     node_material: dict[int, int] = {}
+    node_records: dict[int, list[tuple[int, tuple[float, ...]]]] = {}
     codes: tuple[int, ...] | None = None
     region_materials: dict[int, int] = {}
     electrodes: dict[str, int] = {}
     diagnostics: list[str] = []
     code_labels: dict[int, str] = {}
     skipped_sentinels = 0
+    z_records: list[tuple[int, float]] = []
+    p_records: list[tuple[int, int, int, int, int]] = []
 
     for record in iter_records(source):
         kind = record.kind
@@ -63,7 +70,11 @@ def read_structure(path: Path | str) -> Structure:
             if len(tokens) < 3:
                 raise FormatError("c 记录字段不足", path=source,
                                   line_no=record.line_no, line=record.raw)
-            coordinates[int(tokens[0])] = (float(tokens[1]), float(tokens[2]))
+            # 第 3 个数值是 z（2D 里恒 0，1D 无意义，3D 稀疏网格会用到）
+            z = float(tokens[3]) if len(tokens) >= 4 else 0.0
+            coordinates[int(tokens[0])] = (
+                float(tokens[1]), float(tokens[2]), z
+            )
         elif kind == "t":
             tokens = record.tokens
             if len(tokens) < 5:
@@ -74,6 +85,22 @@ def read_structure(path: Path | str) -> Structure:
             triangles_raw.append(
                 (int(tokens[2]), int(tokens[3]), int(tokens[4]))
             )
+        elif kind == "Z":
+            # 3D z 层：Z <序号> <z值>
+            tokens = record.tokens
+            if len(tokens) >= 2:
+                try:
+                    z_records.append((int(tokens[0]), float(tokens[1])))
+                except ValueError:
+                    pass
+        elif kind == "P":
+            # 3D 三棱柱：P <单元号> <t 记录号> <区域> <下层号> <上层号>
+            tokens = record.tokens
+            if len(tokens) >= 5:
+                try:
+                    p_records.append(tuple(int(item) for item in tokens[:5]))
+                except ValueError:
+                    pass
         elif kind == "Q":
             # .str 自带码→名称（文件自述）；格式 Q <code> <n> "<name>" ...
             tokens = record.tokens
@@ -110,10 +137,12 @@ def read_structure(path: Path | str) -> Structure:
                 continue
             node_material[node_id] = material
             try:
-                node_values[node_id] = tuple(float(item) for item in tokens[2:])
+                values = tuple(float(item) for item in tokens[2:])
             except ValueError:
                 raise FormatError("n 记录中存在非数值", path=source,
                                   line_no=record.line_no, line=record.raw) from None
+            node_values[node_id] = values
+            node_records.setdefault(node_id, []).append((material, values))
         elif kind == "r":
             tokens = record.tokens
             if len(tokens) >= 2:
@@ -127,6 +156,11 @@ def read_structure(path: Path | str) -> Structure:
                     pass
 
     is_1d = any("Coord1D" in comment for comment in comments)
+    is_3d = (not is_1d) and (
+        bool(z_records)
+        or bool(p_records)
+        or any(coord[2] != 0.0 for coord in coordinates.values())
+    )
 
     if not coordinates:
         raise NotStructureFile(
@@ -134,7 +168,7 @@ def read_structure(path: Path | str) -> Structure:
             first_line=first_line(source),
             detail="缺少 c 坐标记录",
         )
-    if not triangles_raw and not is_1d:
+    if not triangles_raw and not is_1d and not is_3d:
         raise NotStructureFile(
             source,
             first_line=first_line(source),
@@ -154,26 +188,55 @@ def read_structure(path: Path | str) -> Structure:
         )
 
     node_count = len(coordinates)
-    if node_values and len(node_values) != node_count:
-        raise FormatError(
-            f"节点数不一致：c 记录 {node_count} 个，n 记录 {len(node_values)} 个",
-            path=source,
-        )
-    expected_ids = set(range(node_count))
-    if node_values and set(node_values) != expected_ids:
-        raise FormatError(
-            "n 记录编号不连续（应为 0..N-1）", path=source
-        )
+    layered_3d = is_3d and bool(z_records)
+    if layered_3d:
+        if set(node_records) != set(range(node_count)):
+            raise FormatError(
+                "n 记录编号不连续（3D 基础节点应为 0..N-1）", path=source
+            )
+    else:
+        if node_values and len(node_values) != node_count:
+            raise FormatError(
+                f"节点数不一致：c 记录 {node_count} 个，n 记录 {len(node_values)} 个",
+                path=source,
+            )
+        expected_ids = set(range(node_count))
+        if node_values and set(node_values) != expected_ids:
+            raise FormatError(
+                "n 记录编号不连续（应为 0..N-1）", path=source
+            )
 
     node_ids = np.array(sorted(coordinates), dtype=np.int64)
     id_to_index = {node_id: index for index, node_id in enumerate(node_ids)}
     depth: np.ndarray | None = None
+    xyz: np.ndarray | None = None
+    prisms = 0
+    code_count = len(codes)
+
     if is_1d:
         depth = np.array(
             [coordinates[node_id][1] for node_id in node_ids], dtype=float
         )
         # 唯一自变量放 x，y 置 0 占位；下游靠 dimension 判定，不靠 y 恒为 0 猜
         xy = np.column_stack([depth, np.zeros_like(depth)])
+        for node_id, values in node_values.items():
+            if len(values) != code_count:
+                raise FormatError(
+                    f"n 记录 {node_id} 有 {len(values)} 个数值，"
+                    f"s 记录声明 {code_count} 个",
+                    path=source,
+                )
+        fields = {
+            code: np.array(
+                [node_values[node_id - 1][position] for node_id in node_ids],
+                dtype=float,
+            )
+            for position, code in enumerate(codes)
+        }
+        node_materials = np.array(
+            [node_material.get(node_id - 1, 0) for node_id in node_ids],
+            dtype=np.int32,
+        )
         if skipped_sentinels:
             diagnostics.append(
                 f"忽略 {skipped_sentinels} 条 material 0 的重复 n 记录（气侧哨兵）"
@@ -181,27 +244,162 @@ def read_structure(path: Path | str) -> Structure:
         diagnostics.append(
             "1D 结构（Coord1D）：无三角网格；surface_profile 不适用"
         )
-    else:
-        xy = np.array([coordinates[node_id] for node_id in node_ids], dtype=float)
-
-    code_count = len(codes)
-    for node_id, values in node_values.items():
-        if len(values) != code_count:
-            raise FormatError(
-                f"n 记录 {node_id} 有 {len(values)} 个数值，s 记录声明 {code_count} 个",
-                path=source,
+    elif is_3d:
+        cx = np.array(
+            [coordinates[node_id][0] for node_id in node_ids], dtype=float
+        )
+        cy = np.array(
+            [coordinates[node_id][1] for node_id in node_ids], dtype=float
+        )
+        cz = np.array(
+            [coordinates[node_id][2] for node_id in node_ids], dtype=float
+        )
+        if layered_3d:
+            z_sorted = sorted(z_records, key=lambda item: item[0])
+            if [index for index, _ in z_sorted] != list(
+                range(1, len(z_sorted) + 1)
+            ):
+                diagnostics.append(
+                    "Z 记录序号不是连续的 1..L；按序号排序使用"
+                )
+            z_levels = np.array(
+                [value for _, value in z_sorted], dtype=float
             )
-
-    def column(position: int) -> np.ndarray:
-        return np.array(
-            [node_values[node_id - 1][position] for node_id in node_ids],
+            n_layers = int(z_levels.size)
+            total = node_count * n_layers
+            record_count = sum(len(recs) for recs in node_records.values())
+            if record_count != total:
+                raise FormatError(
+                    f"3D 节点数不一致：{node_count} 个截面节点 × {n_layers} 层"
+                    f" = {total}，n 记录 {record_count} 条",
+                    path=source,
+                )
+            for recs in node_records.values():
+                for _, values in recs:
+                    if len(values) != code_count:
+                        raise FormatError(
+                            f"n 记录有 {len(values)} 个数值，"
+                            f"s 记录声明 {code_count} 个",
+                            path=source,
+                        )
+            field_arrays = {
+                code: np.empty(total, dtype=float) for code in codes
+            }
+            node_materials = np.empty(total, dtype=np.int32)
+            layer_position = (
+                codes.index(_LAYER_CODE) if _LAYER_CODE in codes else None
+            )
+            for base in range(node_count):
+                recs = node_records.get(base)
+                if recs is None or len(recs) != n_layers:
+                    raise FormatError(
+                        f"3D 截面节点 {base} 的层记录数为 "
+                        f"{0 if recs is None else len(recs)}，应为 {n_layers}",
+                        path=source,
+                    )
+                seen_layers: set[int] = set()
+                for sequence, (material, values) in enumerate(recs):
+                    if layer_position is not None:
+                        layer = int(round(values[layer_position])) - 1
+                    else:
+                        layer = sequence
+                    if not 0 <= layer < n_layers or layer in seen_layers:
+                        raise FormatError(
+                            f"3D 截面节点 {base} 的层号无效或重复: {layer + 1}",
+                            path=source,
+                        )
+                    seen_layers.add(layer)
+                    index = layer * node_count + base
+                    node_materials[index] = material
+                    for position, code in enumerate(codes):
+                        field_arrays[code][index] = values[position]
+            xy = np.column_stack([
+                np.tile(cx, n_layers), np.tile(cy, n_layers)
+            ])
+            xyz = np.column_stack([xy, np.repeat(z_levels, node_count)])
+            fields = field_arrays
+            node_ids = np.arange(1, total + 1, dtype=np.int64)
+            prisms = len(p_records)
+            diagnostics.append(
+                f"3D 结构：{node_count} 个截面节点 × {n_layers} 层（Z 记录）"
+                f"展开为 {total} 个节点；{len(triangles_raw)} 个截面三角形、"
+                f"{prisms} 个三棱柱单元（P 记录）"
+            )
+            if layer_position is not None:
+                diagnostics.append(
+                    f"码 {_LAYER_CODE} 为 z 层号（1..{n_layers}），"
+                    "用于把 n 记录挂到层；未写入字段码表"
+                )
+            diagnostics.append(
+                "3D 结构：2D 表面轮廓/材料图/云图不适用；本轮 3D 不出图"
+            )
+        else:
+            for node_id, values in node_values.items():
+                if len(values) != code_count:
+                    raise FormatError(
+                        f"n 记录 {node_id} 有 {len(values)} 个数值，"
+                        f"s 记录声明 {code_count} 个",
+                        path=source,
+                    )
+            xy = np.column_stack([cx, cy])
+            xyz = np.column_stack([cx, cy, cz])
+            fields = {
+                code: np.array(
+                    [node_values[node_id - 1][position] for node_id in node_ids],
+                    dtype=float,
+                )
+                for position, code in enumerate(codes)
+            }
+            node_materials = np.array(
+                [node_material.get(node_id - 1, 0) for node_id in node_ids],
+                dtype=np.int32,
+            )
+            prisms = len(p_records)
+            diagnostics.append(
+                f"3D 结构：使用 c 记录 z 坐标（{node_count} 个节点）；"
+                "2D 表面轮廓/材料图/云图不适用；本轮 3D 不出图"
+            )
+        if skipped_sentinels:
+            diagnostics.append(
+                f"忽略 {skipped_sentinels} 条 material 0 的重复 n 记录（气侧哨兵）"
+            )
+        if p_records and layered_3d:
+            max_triangle = len(triangles_raw)
+            max_layer = len(z_records)
+            bad_p = sum(
+                1
+                for _, triangle, _, lower, upper in p_records
+                if not (1 <= triangle <= max_triangle
+                        and 1 <= lower < upper <= max_layer)
+            )
+            if bad_p:
+                diagnostics.append(
+                    f"P 记录中有 {bad_p} 条的单元号/层号越界（仅计为单元数，未用于几何）"
+                )
+    else:
+        xy = np.array(
+            [[coordinates[node_id][0], coordinates[node_id][1]]
+             for node_id in node_ids],
             dtype=float,
         )
-
-    fields = {code: column(position) for position, code in enumerate(codes)}
-    node_materials = np.array(
-        [node_material.get(node_id - 1, 0) for node_id in node_ids], dtype=np.int32
-    )
+        for node_id, values in node_values.items():
+            if len(values) != code_count:
+                raise FormatError(
+                    f"n 记录 {node_id} 有 {len(values)} 个数值，"
+                    f"s 记录声明 {code_count} 个",
+                    path=source,
+                )
+        fields = {
+            code: np.array(
+                [node_values[node_id - 1][position] for node_id in node_ids],
+                dtype=float,
+            )
+            for position, code in enumerate(codes)
+        }
+        node_materials = np.array(
+            [node_material.get(node_id - 1, 0) for node_id in node_ids],
+            dtype=np.int32,
+        )
 
     if triangles_raw:
         try:
@@ -230,8 +428,10 @@ def read_structure(path: Path | str) -> Structure:
         fields=fields,
         node_materials=node_materials,
         diagnostics=tuple(diagnostics),
-        dimension=1 if is_1d else 2,
+        dimension=1 if is_1d else (3 if is_3d else 2),
         depth=depth,
+        xyz=xyz,
+        prisms=prisms,
         code_labels=code_labels,
     )
     _check_magnitudes(structure)
@@ -239,7 +439,12 @@ def read_structure(path: Path | str) -> Structure:
 
 
 def _check_magnitudes(structure: Structure) -> None:
-    """幅值必须等于分量的模，否则说明字段编号与版本不匹配。"""
+    """幅值必须等于分量的模，否则说明字段编号与版本不匹配。
+
+    3D 的场量分量可能含 z 分量，2D 的 hypot 自检不适用，跳过。
+    """
+    if structure.dimension == 3:
+        return
     for magnitude, x_code, y_code in MAGNITUDE_TRIPLETS:
         if not (structure.has(magnitude) and structure.has(x_code) and structure.has(y_code)):
             continue

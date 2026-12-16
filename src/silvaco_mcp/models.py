@@ -115,6 +115,9 @@ class Structure:
     # 1D（Athena Coord1D）：无三角网格，depth 是深度轴（µm，0 在表面向下）
     dimension: int = 2
     depth: np.ndarray | None = None
+    # 3D（Atlas mesh three.d）：节点按 z 层展开；xy 保持 (N, 2)，全坐标在 xyz (N, 3)
+    xyz: np.ndarray | None = None
+    prisms: int = 0
     # .str 自带 Q 记录的码→名称（文件自述，不是我们的码表）
     code_labels: Mapping[int, str] = field(default_factory=dict)
 
@@ -148,3 +151,18 @@ class Structure:
             float(self.xy[:, 1].min()),
             float(self.xy[:, 1].max()),
         )
+
+    def bounds3d(self) -> tuple[float, float, float, float, float, float]:
+        """三维包围盒 ``(x0, x1, y0, y1, z0, z1)``。
+
+        2D / 1D 也返回 6 元组（z 为 0..0），以便调用方统一处理。
+        """
+        if self.xyz is not None and self.xyz.size:
+            x, y, z = self.xyz[:, 0], self.xyz[:, 1], self.xyz[:, 2]
+            return (
+                float(x.min()), float(x.max()),
+                float(y.min()), float(y.max()),
+                float(z.min()), float(z.max()),
+            )
+        x0, x1, y0, y1 = self.bounds()
+        return (x0, x1, y0, y1, 0.0, 0.0)
