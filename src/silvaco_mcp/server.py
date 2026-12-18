@@ -79,11 +79,14 @@ def run_deck(
     force: bool = False,
     wait: bool = False,
     wait_timeout_s: float = 600.0,
+    probe_of: str | None = None,
 ) -> dict:
     """提交一个 deck 到案例工作区并异步执行，返回 job_id。
 
     参数二选一：``deck_path``（已有文件）或 ``deck_text``（deck 内容）。
     ``mode`` 只是标签（probe/full），不会改写 deck——粗网格探针版本请自行提供。
+    ``probe_of`` 把探针记录关联到全量：全量已跑填其 ``job_id``，全量未跑填全量 deck
+    的 sha256（探针可先于全量运行）；只写入记录，不改 deck。
     ``strict=True`` 时静态检查有 error 就拒绝运行。
     ``force=True`` 允许运行多求解器 deck（默认拒绝：启动器无法在工具间切换）。
     ``wait=True`` 会阻塞到作业结束（最长 ``wait_timeout_s``），适合手工调试。
@@ -100,6 +103,7 @@ def run_deck(
         force=force,
         wait=wait,
         wait_timeout_s=wait_timeout_s,
+        probe_of=probe_of,
     )
 
 

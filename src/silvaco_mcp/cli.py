@@ -83,6 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("path", type=Path)
     run.add_argument("--case", default=None)
     run.add_argument("--mode", choices=("probe", "full"), default="full")
+    run.add_argument("--probe-of", default=None,
+                     help="探针关联：全量 job_id 或全量 deck 的 sha256（mode=probe 时用）")
     run.add_argument("--timeout", type=float, default=None)
     run.add_argument("--strict", action="store_true")
     run.add_argument("--force", action="store_true",
@@ -576,6 +578,7 @@ def _run(args: argparse.Namespace) -> int:
         strict=args.strict,
         force=args.force,
         wait=args.wait,
+        probe_of=args.probe_of,
     )
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))

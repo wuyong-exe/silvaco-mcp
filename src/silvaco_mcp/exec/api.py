@@ -79,6 +79,7 @@ def _submit_deck(
     timeout_s: float,
     strict: bool,
     sweep_id: str | None = None,
+    probe_of: str | None = None,
 ) -> dict:
     """落盘 + 输入装配 + 静态检查 + 建 job/record + 提交。
 
@@ -121,6 +122,7 @@ def _submit_deck(
         deck_path=deck_file,
         simulator_app=simulator,
         sweep_id=sweep_id,
+        probe_of=probe_of,
     )
     runner, concurrency_reason = _runner(settings, install.resources)
     runner.submit(job, [str(install.launcher), simulator, deck_file.name])
@@ -150,11 +152,16 @@ def run_deck(
     wait: bool = False,
     wait_timeout_s: float = 600.0,
     settings: Settings | None = None,
+    probe_of: str | None = None,
 ) -> dict:
     """把 deck 提交到案例工作区并异步执行。
 
     ``mode`` 只是标签（probe/full），**不会改写 deck**：粗网格探针版本应由
     调用方自己提供。
+
+    ``probe_of`` 把探针记录关联到所探测的全量：全量已跑时填其 ``job_id``；
+    全量未跑时填全量 deck 的 sha256（探针可先于全量运行）。该字段只写入
+    ``ExperimentRecord.probe_of``，不改 deck、不改求解器行为。
 
     多求解器 deck（``go athena`` 后又 ``go atlas``）默认拒绝：启动器一次只能
     运行一个工具，实测 Athena 会把 Atlas 段落的语句报为非法命令。``force=True``
@@ -217,6 +224,7 @@ def run_deck(
         timeout_s=float(timeout_s) if timeout_s else settings.job_timeout_s,
         strict=strict,
         sweep_id=None,
+        probe_of=probe_of,
     )
     if not submitted.get("ok"):
         return submitted
