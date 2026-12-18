@@ -34,6 +34,18 @@ python <SKILL_DIR>/scripts/classify_request.py deck.in --text
 未验证领域；只跑一个会漏。退出码 0/2/3 对应 allow / require_reference / reject；
 复合闸门以第一条为首要动作，其余命中要一并告知。判据与话术见 `gate.md`。
 
+### 探针与受控退化（全量前后）
+
+规程见 `probe-and-degrade.md`，要点：
+
+- 全量前先做**探针**：agent 派生新的廉价 deck，以
+  `run_deck(..., mode="probe", probe_of=<全量 job_id 或全量 deck sha256>)` 提交；
+  `mode` 只是标签、MCP 不改写 deck；探针只证明能启动/能收敛/产物可读，
+  **不证明物理可信度**。
+- 收敛失败走**受控退化**固定单变量序列（关复杂模型 → 换 GUMMEL → 减小偏压步长 → 粗网格），
+  每次只改一个变量并记录；禁止自动重复同一 deck；走完仍不收敛则问人。
+- 探针/退化产生的 deck 与全量的差异声明写进报告或 `record_values`（`unverified`）。
+
 ## 3. 网格收敛（agent 的判断）
 
 产品只保证"同一扫描能跑多组网格"（`plan_sweep` 的显式点集），收敛判断由 agent 做：
@@ -69,6 +81,8 @@ python -m silvaco_mcp check deck.in
 - `.str` / `.log` 必须真实存在且可解析；**运行器的 `done` 不等于产物齐全**
   （结构输出带目录会静默丢文件，见 FORMAT §4.7）。
 - 失败时看 `stages[].diagnosis` / `stdout_tail`（v0.7 起返回）。
+- 收敛失败 → 按 `probe-and-degrade.md` 的受控退化序列处理（每次只改一个变量，
+  参 `get_job_status` 的 `diagnosis`；走完仍不收敛则问人）。
 
 ## 7. 结果与证据
 

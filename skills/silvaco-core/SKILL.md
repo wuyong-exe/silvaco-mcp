@@ -44,7 +44,7 @@ deck 仍按 R4。
 | 3 | 明确目标观测量、提取方式与验证方法 | `references/evidence.md`、`COVERAGE.md` |
 | 4 | 建 deck 或显式分段/扫描计划 | 对应 pack；`plan_deck` / `plan_sweep` |
 | 5 | 静态检查 | `check_deck`（`python -m silvaco_mcp check`） |
-| 6 | 网格收敛/探针判断（agent 的判断，不是自动） | `references/workflow.md` §3 |
+| 6 | 网格收敛/探针判断（agent 的判断，不是自动） | `references/workflow.md` §2/§3、`references/probe-and-degrade.md` |
 | 7 | 执行并确认产物真实存在 | `run_deck` / `run_sweep` / `run_pipeline` |
 | 8 | 物理自检 + 解析对照 + 证据链 + 报告 | `read_results` / `surface_profile` / `record_values` / `sweep_results` |
 
@@ -81,4 +81,7 @@ python <SKILL_DIR>/scripts/find_examples.py --keyword polish --limit 10
 - **deck 即规范**：不臆测意图、不自动补全/修正；改写必须声明式并留 `transformations`。
 - **失败要响**：不适用/无配方就标 `failed` 或说明，不静默。
 - **证据链**：agent 自算值只能 `unverified`；要"通过"必须走能机器复算的配方。
+- **探针与退化**：探针 deck 由 agent 生成、MCP 不改写 deck；探针不证明物理可信度；
+  受控退化每次只改一个变量、禁止自动重复同一 deck，走完仍不收敛则问人
+  （详见 `references/probe-and-degrade.md`）。
 - **不重写产品**：skill 只做编排与判断，不改 `src/`、不新增物理配方。
