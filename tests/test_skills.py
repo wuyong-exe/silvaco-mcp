@@ -179,6 +179,7 @@ def test_skill_files_exist() -> None:
         "COVERAGE.md",
         "silvaco-core/SKILL.md",
         "silvaco-core/references/gate.md",
+        "silvaco-core/references/probe-and-degrade.md",
         "silvaco-athena-process/SKILL.md",
         "silvaco-atlas-dc/SKILL.md",
         "silvaco-pipeline/SKILL.md",
@@ -318,6 +319,35 @@ def _gate_md_g3_section() -> str:
 
 def _token_re(token: str) -> str:
     return r"(?i)(?<![A-Za-z0-9_])" + re.escape(token) + r"(?![A-Za-z0-9_])"
+
+
+def test_probe_and_degrade_docs_and_coverage() -> None:
+    """探针/受控退化规程落地（DESIGN §3.3/§3.6）：关键词与 COVERAGE 登记。"""
+    probe = (
+        SKILLS / "silvaco-core" / "references" / "probe-and-degrade.md"
+    ).read_text(encoding="utf-8")
+    for keyword in (
+        "探针", "只证明", "不证明", "探针不证明物理可信度",
+        "每次只改一个变量", "关复杂模型", "GUMMEL", "减小偏压步长", "粗网格",
+        "不得自动重复同一 deck", "probe_of", "job_id", "sha256",
+        "silvaco-convergence-debugging",
+    ):
+        assert keyword in probe, keyword
+
+    coverage = (SKILLS / "COVERAGE.md").read_text(encoding="utf-8")
+    assert "探针（cheap proxy）" in coverage
+    assert "受控退化（收敛排错）" in coverage
+    assert "规程已落地" in coverage
+
+    workflow = (
+        SKILLS / "silvaco-core" / "references" / "workflow.md"
+    ).read_text(encoding="utf-8")
+    assert "probe-and-degrade.md" in workflow
+    evidence = (
+        SKILLS / "silvaco-core" / "references" / "evidence.md"
+    ).read_text(encoding="utf-8")
+    assert "probe_of" in evidence
+    assert "不证明物理可信度" in evidence
 
 
 def test_gate_md_and_script_unverified_lists_agree() -> None:

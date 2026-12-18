@@ -53,6 +53,69 @@ def test_record_ensure_for_job_idempotent(tmp_path: Path) -> None:
     assert again.record_id == record.record_id
 
 
+def test_probe_of_roundtrip_two_forms(tmp_path: Path) -> None:
+    """探针关联全量：全量 job_id 或（全量未跑时）全量 deck sha256。"""
+    settings = _settings(tmp_path)
+    deck = write_sample(tmp_path, "full.in", "go atlas\nsolve init\nquit\n")
+    store = RecordStore(settings.workspace_root)
+    full = store.create(
+        case="demo", job_id="full-job-1", deck_path=deck, simulator_app="atlas"
+    )
+    by_job = store.create(
+        case="demo", job_id="probe-job-1", deck_path=deck, simulator_app="atlas",
+        probe_of=full.job_id,
+    )
+    by_sha = store.create(
+        case="demo", job_id="probe-job-2", deck_path=deck, simulator_app="atlas",
+        probe_of=sha256_of(deck),
+    )
+    assert by_job.as_dict()["probe_of"] == "full-job-1"
+    loaded_job = store.get("demo", by_job.record_id)
+    loaded_sha = store.get("demo", by_sha.record_id)
+    assert loaded_job is not None and loaded_job.probe_of == "full-job-1"
+    assert loaded_sha is not None and loaded_sha.probe_of == sha256_of(deck)
+
+
+def test_ensure_for_job_passes_probe_of(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    deck = write_sample(tmp_path, "probe.in", "go atlas\nsolve init\nquit\n")
+    store = RecordStore(settings.workspace_root)
+    created = store.ensure_for_job(
+        case="demo", job_id="probe-job", deck_path=deck,
+        simulator_app="atlas", probe_of="full-job-9",
+    )
+    assert created.probe_of == "full-job-9"
+    # 已有记录再次 ensure 不带 probe_of：保留原值
+    again = store.ensure_for_job(
+        case="demo", job_id="probe-job", deck_path=deck, simulator_app="atlas",
+    )
+    assert again.probe_of == "full-job-9"
+    # 显式传入新值：更新并落盘
+    updated = store.ensure_for_job(
+        case="demo", job_id="probe-job", deck_path=deck, simulator_app="atlas",
+        probe_of="full-job-10",
+    )
+    assert updated.probe_of == "full-job-10"
+    loaded = store.get("demo", created.record_id)
+    assert loaded is not None and loaded.probe_of == "full-job-10"
+
+
+def test_legacy_record_without_probe_of_loads(tmp_path: Path) -> None:
+    """向后兼容：旧 record-*.json 没有 probe_of 字段时按 None 加载。"""
+    record, store, _ = _record(tmp_path)
+    data = record.as_dict()
+    data.pop("probe_of")
+    legacy = ExperimentRecord.from_dict(data)
+    assert legacy.probe_of is None
+
+    path = store.path_for(record.case, record.record_id)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw.pop("probe_of")
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    from_disk = store.get(record.case, record.record_id)
+    assert from_disk is not None and from_disk.probe_of is None
+
+
 def test_upsert_replaces_same_name(tmp_path: Path) -> None:
     record, _, _ = _record(tmp_path)
     envelope = ValueEnvelope(name="x", value=1.0, source="statistic")
