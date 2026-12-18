@@ -629,6 +629,10 @@ probe/full 差异与探针目的
 
 > **v0.9 状态（2026-12-16）**：五轮功能增量（1D `Coord1D`、AC 小信号、瞬态、3D `mesh three.d` 解析、`.exp`）完成后同步 skill 层——`COVERAGE.md` 新增"**读取已验证**"档（AC/瞬态/3D/`.exp`：产物可解析/出图/原语有锚，但不覆盖新写 deck 的物理结论）；`gate.md` 与 `classify_request.py` 对这三类特征改为 `allow` + warning 并新增 3D 识别，`beam`/`thermal`/`optical`/`mixedmode` 仍 R4；新增 `silvaco-core/references/structures.md` 统一 1D/3D 结构出口；三个 pack 同步领域知识与边界。
 
+> **v0.10 状态（2026-12-16）**：路径可移植与初始化发现——新增 `SILVACO_EXAMPLES`（指向 `examples` 根）与 `resolve_examples_root`（arg/env/derived/probed/missing）；`detect_silvaco` 报告 `examples_source` 并为缺失写可操作 issue；`find_examples.py` 去开发机路径硬编码、JSON 含 `root/root_source`、退出码区分库缺失（2）与无匹配（0）；测试改用 `install_root`/`examples_root` fixture + 声明版本回退、7 个文件去硬编码；skill 文档去开发机路径并新增初始化/环境检查。案例库是可选知识源，缺失时按 R4。
+
+> **v0.11 状态（2026-12-18）**：DESIGN §3.3/§3.6 方法论落地——`ExperimentRecord.probe_of` 接通（`run_deck(mode="probe", probe_of=<全量 job_id 或全量 deck sha256>)`；CLI `--probe-of`；MCP 工具/RecordStore 透传，不改 deck 与求解器语义）；新增 `silvaco-core/references/probe-and-degrade.md`（探针只证明能启动/收敛/产物可读、**不证明物理可信度**；受控退化固定单变量序列：关复杂模型 → 换 GUMMEL → 减小偏压步长 → 粗网格，走完仍不收敛则问人）；`COVERAGE.md` 登记探针/受控退化方法论规程。
+
 ---
 
 ## 12. 核心设计原则（一句话各）
