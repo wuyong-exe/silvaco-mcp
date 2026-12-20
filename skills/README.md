@@ -1,7 +1,10 @@
 # skills：Silvaco 领域技能包
 
-本目录是 skill 层（v0.9）：**core 工作流 + 能力边界闸门 + 三个领域包**。
+本目录是 skill 层（v1.0）：**core 工作流 + 能力边界闸门 + 三个领域包**。
 设计依据：`DESIGN.md` §3.7 / §9；覆盖边界见 [`COVERAGE.md`](COVERAGE.md)。
+
+可将本目录整体复制/打包（保持 `skills/` 相对结构，领域包引用 `../silvaco-core/...`）；
+`scripts/` 独立可执行，实际执行仿真/结果回读需安装本 Python 包。
 
 ## 目录
 

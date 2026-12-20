@@ -101,7 +101,7 @@ def test_top_surface_profile_matches_colmp_manual_measure() -> None:
 
     from silvaco_mcp import read_structure
 
-    path = Path(r"C:\Agent\sivalco-mcp\08CMP_test\pre_polish.str")
+    path = Path(__file__).resolve().parents[1] / "08CMP_test" / "pre_polish.str"
     if not path.is_file():
         pytest.skip("本地无 CMP 结构")
     structure = read_structure(path)
