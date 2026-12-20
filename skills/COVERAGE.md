@@ -25,8 +25,8 @@
 | 领域 | 场景 | 状态 | 锚 / 证据 | 对应测试 | 备注 |
 |---|---|---|---|---|---|
 | athena-process | 热氧化（鸟嘴） | **已验证** | `tests/data/birdbeak_benchmark.json`（tol 0.012；消耗比 0.452 vs 0.44） | `tests/test_benchmark.py` | 用户 deck + 手动 TonyPlot 复盘 |
-| athena-process | 刻蚀（湿法/RIE） | **已验证** | 07keshi 9 张手动 TonyPlot 参考图；9/9 `.str` 逐字节一致 | testing 分支 `testcases/07keshi/` | 纯几何 `.str` |
-| athena-process | CMP 软抛光 | **已验证** | blind3 独立核查 120/120；重跑闸门 12/12 | testing 分支 `testcases/blind3/` | 证据链覆盖率 60/60 |
+| athena-process | 刻蚀（湿法/RIE） | **已验证** | 07keshi 9 张手动 TonyPlot 参考图；9/9 `.str` 逐字节一致 | 本地验收材料（未入库） | 纯几何 `.str` |
+| athena-process | CMP 软抛光 | **已验证** | blind3 独立核查 120/120；重跑闸门 12/12 | 本地验收材料（未入库） | 证据链覆盖率 60/60 |
 | athena-process | 注入（`implant`） | **部分验证（1 例）** | `aniiex04` 同 deck 重跑 vs 官方 `aniiex04_1.dat`：逐点最大相对差 3.4e-6；剂量积分 9.99975e12 vs 声明 1e13 | `tests/test_profile1d_e2e.py` | 语料 432 deck；只验单次注入 + 1D 产物；bca/monte 变体未验；新写 deck 仍 R4 |
 | athena-process | 扩散（`diffus`） | **部分验证（1 例）** | `andfex09`：砷剂量积分 2.93e15 vs 声明 3e15（±10%），两步扩散产物可解析/可出剖面 | `tests/test_profile1d_e2e.py` | 语料 404 deck；无官方数值剖面锚，只验守恒与可读性；新写 deck 仍 R4 |
 | athena-process | 光刻（illumination/layout/…） | **未验证** | 参考 deck + 人工复核 | — | 语料约 60 deck |

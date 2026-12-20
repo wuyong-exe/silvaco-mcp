@@ -9,7 +9,7 @@ description: Silvaco Athena 工艺仿真（沉积/刻蚀/氧化/扩散/抛光）
 
 ## 适用范围
 
-- **已验证**：热氧化、湿法/干法刻蚀、CMP 软抛光（见 `skills/COVERAGE.md`）。
+- **已验证**：热氧化、湿法/干法刻蚀、CMP 软抛光（见 `../COVERAGE.md`）。
 - **1D 产物读取已验证**：Athena `Coord1D` 结构（`implant` / `diffuse` 的 1D 产物）
   可解析/出 `profile-<code>.png`/跑 `metrics/profile1d` 原语（官方 aniiex04 剖面 3.4e-6、
   andfex09 剂量守恒；见 `tests/test_profile1d_e2e.py`）。结构出口细节见

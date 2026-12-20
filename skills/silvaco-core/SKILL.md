@@ -11,7 +11,7 @@ description: 用 silvaco-mcp 做 Silvaco TCAD 仿真的核心工作流（需求�
 
 ## 0. 先读能力边界
 
-1. 读 `skills/COVERAGE.md`：只有标"已验证"的场景可以标已验证；"读取已验证"
+1. 读 `../COVERAGE.md`（与本 skill 目录同级）：只有标"已验证"的场景可以标已验证；"读取已验证"
    （AC/瞬态/3D/`.exp`）只覆盖产物解析/出图/原语，**不等于新写 deck 的物理结论已验证**，
    新写 deck 仍按 R4 要参考 deck。1D/3D 结构出口见 `references/structures.md`
    （3D 默认不出图，按 z 层切片用 `inspect --png --z-layer <n>`）。
