@@ -6,7 +6,7 @@
 
 提供两种使用方式：**MCP Server**（给 agent 用）与 **CLI**（给人调试 / 脚本化用），外加一套可独立分发的 **Skill 层**（把"怎么设计实验、怎么判断结果可信"的方法论固化下来）。
 
-> 本项目与 Silvaco Inc. 无关联，不包含 Silvaco 软件、授权文件或仿真产物。Silvaco、Atlas、Athena、TonyPlot、DeckBuild 等为其各自权利人的商标。第三方参考见 [NOTICE](NOTICE)。
+> 本项目与 Silvaco Inc. 无关联，也未获其背书或赞助，不包含 Silvaco 软件、授权文件、许可密钥或仿真产物。Silvaco、Atlas、Athena、TonyPlot、DeckBuild 等为其各自权利人的商标。第三方参考见 [NOTICE](NOTICE)；完整的独立实现、商标、不绕过授权与责任免责声明见 [DISCLAIMER.md](DISCLAIMER.md)。
 
 > **安全警告**：`run_deck` 以当前用户权限执行调用方提供的 deck，等价于运行任意仿真脚本。请把 prompt、deck 与生成产物视为不可信输入；prompt injection 可诱导任意 deck 执行。不要把本 MCP 服务暴露给不可信 agent 或网络，仅在可信本地环境使用。详见[安全边界](#安全边界)。
 
@@ -333,3 +333,4 @@ NOTICE                                    第三方参考与许可声明
 
 [MIT License](LICENSE) © 2026 wuyong-exe。
 第三方参考（TonyPlotPy，MIT）见 [NOTICE](NOTICE)。
+与 Silvaco 无关联、商标、不绕过授权及责任免责声明见 [DISCLAIMER.md](DISCLAIMER.md)。

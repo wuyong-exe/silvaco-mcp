@@ -6,7 +6,7 @@ A tool layer that lets an AI agent **independently drive a full Silvaco TCAD sim
 
 It ships in two forms — an **MCP Server** (for agents) and a **CLI** (for humans and scripting) — plus a separately distributable **Skill layer** that encodes the methodology: how to design experiments and how to judge whether a result is trustworthy.
 
-> This project is not affiliated with Silvaco Inc. and contains no Silvaco software, license files, or simulation outputs. Silvaco, Atlas, Athena, TonyPlot, and DeckBuild are trademarks of their respective owners. Third-party references are listed in [NOTICE](NOTICE).
+> This project is not affiliated with, endorsed by, or sponsored by Silvaco Inc. and contains no Silvaco software, license files, license keys, or simulation outputs. Silvaco, Atlas, Athena, TonyPlot, and DeckBuild are trademarks of their respective owners. Third-party references are listed in [NOTICE](NOTICE); see [DISCLAIMER.md](DISCLAIMER.md) for the full independence, trademark, non-circumvention, and liability disclaimer.
 
 > **Security warning**: `run_deck` executes a caller-supplied deck with your user privileges — equivalent to running an arbitrary simulation script. Treat prompts, decks and outputs as untrusted input; prompt injection can induce arbitrary deck execution. Do not expose this MCP server to untrusted agents or networks; use it only in a trusted local environment. See [Security boundary](#security-boundary).
 
@@ -312,3 +312,4 @@ NOTICE                                    third-party references and license not
 
 [MIT License](LICENSE) © 2026 wuyong-exe.
 Third-party references (TonyPlotPy, MIT) are in [NOTICE](NOTICE).
+Independence, trademark, non-circumvention, and liability disclaimers are in [DISCLAIMER.md](DISCLAIMER.md).
