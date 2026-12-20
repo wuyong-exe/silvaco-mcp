@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "silvaco-mcp"
-version = "0.1.0"
+version = "1.0.0"
 description = "Silvaco / Atlas 输出的解析、渲染与工具层"
 readme = "README.md"
 license = "MIT"
@@ -13,6 +13,7 @@ requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
     "matplotlib>=3.7",
+    "mcp>=1.27,<2",
 ]
 
 [project.optional-dependencies]

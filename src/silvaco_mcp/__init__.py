@@ -18,7 +18,7 @@ from .log import read_curves
 from .models import CurveSet, Signal, SsfMeta, Structure
 from .structure import describe_fields, read_structure
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "CurveSet",
