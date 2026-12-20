@@ -1,6 +1,7 @@
 # Silvaco TCAD Agent 集成设计思路
 
-> 版本：v0.6.1 · 2026-11-13 · 状态：设计稿（已修订），实施至第二步，M4 进行中
+> 版本：v1.0 · 2026-12-20 · 状态：结项态（历史设计稿 + 实施状态）
+> 实施进度见文末「实施状态」段（v0.7–v0.12 状态 + v1.0 结项段）；能力边界以 `skills/COVERAGE.md` 为准。
 >
 > 目标：让 AI agent 在给出条件后，能够**独立**完成半导体器件物理场景的 Silvaco TCAD 仿真闭环。
 >
@@ -634,6 +635,49 @@ probe/full 差异与探针目的
 > **v0.11 状态（2026-12-18）**：DESIGN §3.3/§3.6 方法论落地——`ExperimentRecord.probe_of` 接通（`run_deck(mode="probe", probe_of=<全量 job_id 或全量 deck sha256>)`；CLI `--probe-of`；MCP 工具/RecordStore 透传，不改 deck 与求解器语义）；新增 `silvaco-core/references/probe-and-degrade.md`（探针只证明能启动/收敛/产物可读、**不证明物理可信度**；受控退化固定单变量序列：关复杂模型 → 换 GUMMEL → 减小偏压步长 → 粗网格，走完仍不收敛则问人）；`COVERAGE.md` 登记探针/受控退化方法论规程。
 
 > **v0.12 状态（2026-12-20）**：3D 结构按 z 层切片出图——新增 `structure.slice_layer(structure, layer)`（0-based，`dataclasses.replace` 构造 `dimension=2` 视图；`triangles`/`triangle_regions`/`region_materials` 复用截面数据，`fields`/`node_materials` 按 `layer*base+base` 展开索引切）；CLI `inspect --png --z-layer <n>`（1-based）写 `slice-materials-z<n>.png` + `slice-field-z<n>.png`（默认不出图，`read_results` 仍只摘要；码 600 是层号、排除可画字段）；材料图可能每层相同、场量图按层重取；不做体渲染/等值面/表面指标，`surface_profile` 仍显式拒绝；3D 仍为"读取已验证（部分支持）"。
+
+> **v1.0 结项段（2026-12-20）**：收尾冻结边界与验证证据；本段为当前口径，不事后改写 v0.7–v0.12 历史状态段。**包版本 `0.1.0` 与文档结项版本 v1.0 不同步**（`pyproject.toml` 不改，避免 MCP 握手版本变化）。
+
+### v1.0 已完成能力
+
+| 层 | 能力 |
+|---|---|
+| 解析 | 2D `.str`/`.log`（DC）、1D `Coord1D`、3D `mesh three.d`、AC 小信号、瞬态、`.exp`、外部 extract 产物（`.dat` / `results.final`） |
+| 渲染 | TonyPlot 复刻版式（曲线 / 云图 / 材料图）、1D 深度剖面、3D 按 z 层切片（材料 + 场量） |
+| 执行 | 环境探测、静态检查、工作区、作业注册表、超时 / 取消、pipeline（athena→atlas）、显式点集 sweep、`surface_profile` |
+| 证据链 | `ExperimentRecord` + `ValueEnvelope`、4 个内置配方、反篡改 `revalidate`、`sweep_id` 与 `probe_of` 接通；agent 自算值仅 `unverified` |
+| 方法论 / Skill | core 工作流 + 能力边界闸门 + `athena-process` / `atlas-dc` / `pipeline` 三 pack + `COVERAGE.md`；路径可移植（`SILVACO_EXAMPLES` / 发现）；探针与受控退化规程；3D 切片 |
+
+### v1.0 延后 / 不做清单与重启条件
+
+| 项 | 状态 | 重启触发条件 |
+|---|---|---|
+| 光学 / beam / thermal / mixedmode | 未验证 | 有可跑官方示例且未知码语义可确认（当前未知码多，靠猜） |
+| 光刻 / 应力 | 未验证 | 有真实示例 / 参考 deck 锚 |
+| 击穿 / 碰撞电离 | 未验证 | 有有效解析锚或独立复核锚 |
+| `implant` / `diffuse` 变体（bca / monte 等） | 部分验证（各 1 例） | 有更多真实案例锚 |
+| pipeline 更多案例 / 3D 交接 | 部分验证（1 例） | Athena 段产 3D 给 Atlas 消费有真实锚 |
+| `extract` 解释器 | 不支持 | DeckBuild 批处理入口找到（研究支线）；否则保持读外部产物 |
+| `loop` / `assign` | 不支持 | 同上（`plan_sweep` 显式点集已替代） |
+| 3D 体渲染 / 等值面 / 表面指标 | 不做 | 有明确用户需求并评估渲染成本 |
+| 其他求解器（devedit / victory 等） | 不支持（G1 拒绝） | 设计范围外，非待补 |
+| 团队远程部署 / 浮动 license `blocked_on_license` | 不做 | 设计 §3.10 已修正为单机主路径 |
+
+**原则**：新能力必须有真实示例 / 数据锚再开，**不猜码语义**；**“读取已验证”只覆盖产物解析/出图/原语，不等于新写 deck 的物理正确性已验证**（新写仍需配方或参考 deck，按 R4）。能力状态档以 `skills/COVERAGE.md` 为唯一权威。
+
+### v1.0 最终验证基线
+
+- 离线 `pytest -m "not corpus and not silvaco"`：**309 passed / 18 deselected**（无需 Silvaco）
+- `pytest -m silvaco`：**13 passed**（本机；已知 `test_m5_e2e` 偶发，单跑可过）
+- `pytest -m corpus`：主区 **5 passed**（testing worktree 无主区未入库 `runs/probe/*.str` 时 3 passed + 2 skipped，属已知 N2）
+- 已结案轮次：v0.7（扫描 / 表面轮廓）、v0.8（skill 第一版 / gate）、v0.9（1D/AC/瞬态/3D 解析/`.exp` + skill 同步）、v0.10（路径可移植）、v0.11（探针 / 受控退化方法论）、v0.12（3D 切片）；以及 blind3 / gate3 / transient1 盲测轮与 07keshi 刻蚀锚，均有独立测试 / 复核记录。
+- 已知信息级事项（不阻塞）：m5 偶发；N1（真实 `diodeex06` 默认切片字段 115 层间相同，看层间差异用 `--field 100/103`）；N2（corpus 两用例依赖主区未入库 `runs/probe`）；3D 材料图可能每层相同、不做体渲染/等值面/表面指标。
+
+### v1.0 对 §11 实施路线的对照
+
+- 步骤 1–4（解析层、执行闭环、证据链与最小垂直实验、跨求解器 mos1ex01 验证）：**已完成**。
+- 步骤 5（skill 层沉淀受控退化、配方、解析对照、探针策略等）：**持续进行，非结项项**（v0.9/v0.11 已落地首版规程）。
+- 步骤 6（DeckBuild 批处理入口研究支线）：**未启动 / 延后**；重启条件为找到真实批处理入口（否则保持当前单求解器 + 显式分段 + 外部 extract 产物读取），不阻塞主线。
 
 ---
 
