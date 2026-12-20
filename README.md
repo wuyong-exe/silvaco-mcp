@@ -2,6 +2,8 @@
 
 English | [简体中文](README.zh-CN.md)
 
+> **Status: Beta (`v1.0.0-beta.1`)** — capability boundaries for the v1.0 line are frozen, but only maintainer-side tests and an independent audit have been performed so far; external field testing is still pending. APIs, CLI flags, and skill layout may change before a stable `v1.0.0` release.
+
 A tool layer that lets an AI agent **independently drive a full Silvaco TCAD simulation loop**: given a requirement, it writes the deck, submits the run, reads results, renders figures, and leaves an auditable evidence trail.
 
 It ships in two forms — an **MCP Server** (for agents) and a **CLI** (for humans and scripting) — plus a separately distributable **Skill layer** that encodes the methodology: how to design experiments and how to judge whether a result is trustworthy.
@@ -303,8 +305,8 @@ NOTICE                                    third-party references and license not
 
 ## Versioning
 
-- Documentation release version: **v1.0.0** (capability boundaries and the deferred list are in the "v1.0 wrap-up" section of [DESIGN.md](DESIGN.md)).
-- The **package version in `pyproject.toml` is `1.0.0`**, aligned with the initial `v1.0.0` release tag.
+- Documentation release version: **v1.0.0-beta.1** (prerelease; capability boundaries and the deferred list are in the "v1.0 wrap-up" section of [DESIGN.md](DESIGN.md)).
+- The **package version in `pyproject.toml` is `1.0.0b1`**, aligned with the `v1.0.0-beta.1` prerelease tag. A stable `v1.0.0` will follow after external field validation.
 
 ---
 

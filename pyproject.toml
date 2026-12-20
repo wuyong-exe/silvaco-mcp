@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "silvaco-mcp"
-version = "1.0.0"
+version = "1.0.0b1"
 description = "Silvaco / Atlas 输出的解析、渲染与工具层"
 readme = "README.md"
 license = "MIT"

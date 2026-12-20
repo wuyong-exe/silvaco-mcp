@@ -1,6 +1,6 @@
 # Silvaco TCAD Agent 集成设计思路
 
-> 版本：v1.0.0 · 2026-12-20 · 状态：结项态（历史设计稿 + 实施状态）
+> 版本：v1.0.0-beta.1 · 2026-12-20 · 状态：Beta 结项态（历史设计稿 + 实施状态；尚未经过外部用户环境测试）
 > 实施进度见文末「实施状态」段（v0.7–v0.12 状态 + v1.0 结项段）；能力边界以 `skills/COVERAGE.md` 为准。
 >
 > 目标：让 AI agent 在给出条件后，能够**独立**完成半导体器件物理场景的 Silvaco TCAD 仿真闭环。
@@ -636,7 +636,7 @@ probe/full 差异与探针目的
 
 > **v0.12 状态（2026-12-20）**：3D 结构按 z 层切片出图——新增 `structure.slice_layer(structure, layer)`（0-based，`dataclasses.replace` 构造 `dimension=2` 视图；`triangles`/`triangle_regions`/`region_materials` 复用截面数据，`fields`/`node_materials` 按 `layer*base+base` 展开索引切）；CLI `inspect --png --z-layer <n>`（1-based）写 `slice-materials-z<n>.png` + `slice-field-z<n>.png`（默认不出图，`read_results` 仍只摘要；码 600 是层号、排除可画字段）；材料图可能每层相同、场量图按层重取；不做体渲染/等值面/表面指标，`surface_profile` 仍显式拒绝；3D 仍为"读取已验证（部分支持）"。
 
-> **v1.0 结项段（2026-12-20）**：收尾冻结边界与验证证据；本段为当前口径，不事后改写 v0.7–v0.12 历史状态段。**包版本 `1.0.0` 与文档/首个 release 版本 `v1.0.0` 对齐**（`pyproject.toml` 与 `__version__` 同步）。
+> **v1.0 结项段（2026-12-20）**：收尾冻结边界与验证证据；本段为当前口径，不事后改写 v0.7–v0.12 历史状态段。**包版本 `1.0.0b1` 与文档/预发布标签 `v1.0.0-beta.1` 对齐**（`pyproject.toml` 与 `__version__` 同步）；当前为 Beta 预发布，仅完成维护者侧测试与独立复核，外部用户环境验证后再发正式 `v1.0.0`。
 
 ### v1.0 已完成能力
 
