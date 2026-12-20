@@ -1,330 +1,312 @@
 # silvaco-mcp
 
-让 AI agent 能**独立完成 Silvaco TCAD 仿真闭环**的工具层：给需求，自动写 deck、提交仿真、读结果、出图、留证据。
+English | [简体中文](README.zh-CN.md)
 
-提供两种使用方式：**MCP Server**（给 agent 用）与 **CLI**（给人调试 / 脚本化用），外加一套可独立分发的 **Skill 层**（把"怎么设计实验、怎么判断结果可信"的方法论固化下来）。
+A tool layer that lets an AI agent **independently drive a full Silvaco TCAD simulation loop**: given a requirement, it writes the deck, submits the run, reads results, renders figures, and leaves an auditable evidence trail.
 
-> 本项目与 Silvaco Inc. 无关联，不包含 Silvaco 软件、授权文件或仿真产物。Silvaco、Atlas、Athena、TonyPlot、DeckBuild 等为其各自权利人的商标。第三方参考见 [NOTICE](NOTICE)。
+It ships in two forms — an **MCP Server** (for agents) and a **CLI** (for humans and scripting) — plus a separately distributable **Skill layer** that encodes the methodology: how to design experiments and how to judge whether a result is trustworthy.
 
----
-
-## 为什么做这个
-
-TCAD 仿真的门槛不在"会不会点 DeckBuild"，而在**实验设计与结果判断**：
-
-- 一次仿真几分钟到几小时，**agent 试不起错** —— 需要"探针先于全量"、"先验正确而非快速试错"；
-- "跑通"≠"结果对" —— 网格/模型错误的伪结果数值上完全合法，需要可审计的验证阶梯；
-- 自动化场景**大多没有外部基准**（基准本身要手动跑，跑过就失去自动化意义）——
-  所以验证必须建立在可复现、结构自检、物理自洽、解析对照这四层之上。
-
-因此本项目的定位是：**执行层是地基，物理方法论才是护城河**。
-MCP 负责"可靠执行 + 证据链"，Skill 层负责"实验设计与验证知识"。
-
-设计思路与实测依据见 [DESIGN.md](DESIGN.md)；能力边界以 [skills/COVERAGE.md](skills/COVERAGE.md) 为唯一权威。
+> This project is not affiliated with Silvaco Inc. and contains no Silvaco software, license files, or simulation outputs. Silvaco, Atlas, Athena, TonyPlot, and DeckBuild are trademarks of their respective owners. Third-party references are listed in [NOTICE](NOTICE).
 
 ---
 
-## 快速开始
+## Why this exists
 
-**环境**：Python ≥ 3.10；依赖 `numpy`、`matplotlib`。
-**解析与渲染不需要 Silvaco**；只有真正跑仿真才需要本机已安装并授权的 Silvaco。
+The hard part of TCAD is not "knowing where to click in DeckBuild" — it is **experiment design and result judgment**:
+
+- A single run takes minutes to hours, so **an agent cannot afford to learn by trial and error**. It needs probes before full runs, and correctness by construction rather than by iteration.
+- "It ran" is not "it is right". A result produced with the wrong mesh or model is numerically valid but physically wrong, so verification has to be auditable.
+- Automated runs **rarely have an external benchmark** — the benchmark itself must be produced manually, which defeats the point of automating. Verification therefore has to rest on four layers that need no external reference: reproducibility, structural self-checks, physical self-consistency, and analytic comparison.
+
+So the positioning is: **the execution layer is the foundation; the physics methodology is the moat.** The MCP layer handles reliable execution plus the evidence chain; the Skill layer holds experiment-design and verification knowledge.
+
+Design rationale and measured evidence are in [DESIGN.md](DESIGN.md). For capability boundaries, [skills/COVERAGE.md](skills/COVERAGE.md) is the single source of truth.
+
+---
+
+## Quick start
+
+**Requirements**: Python ≥ 3.10; depends on `numpy` and `matplotlib`.
+**Parsing and rendering do not require Silvaco.** Only actually running a simulation needs a locally installed and licensed Silvaco.
 
 ```bash
-# 1) 安装
+# 1) Install
 python -m venv .venv
 .venv/Scripts/python -m pip install -e ".[dev]"     # Windows
 # .venv/bin/python -m pip install -e ".[dev]"       # POSIX
 
-# 2) 探测环境（先做这一步）
+# 2) Probe the environment (do this first)
 python -m silvaco_mcp detect
-# → 安装根、示例库及来源、求解器版本、授权状态、算力；缺失项在 issues 里给可操作提示
+# → install root, example library and its source, solver versions, license status,
+#   compute resources; anything missing is reported in `issues` with an actionable hint
 
-# 3) 跑一个 deck
+# 3) Run a deck
 python -m silvaco_mcp run deck.in --case mycase --wait
 
-# 4) 读结果（曲线 / 结构 / PNG / 证据链信封）
+# 4) Read results (curves / structure / PNG / evidence envelopes)
 python -m silvaco_mcp results --case mycase
 ```
 
-作为 MCP Server 启动（stdio）：
+As an MCP Server (stdio):
 
 ```bash
-silvaco-mcp            # 或 python -m silvaco_mcp.server
+silvaco-mcp            # or python -m silvaco_mcp.server
 ```
 
 ---
 
-## 功能
+## Features
 
-### 解析（纯 Python，不依赖 Silvaco）
+### Parsing (pure Python, no Silvaco required)
 
-| 输入 | 支持 |
+| Input | Support |
 |---|---|
-| `.log` | DC 曲线、AC 小信号（`analysis="ac"`，S/Y 参数按码读取）、瞬态（`analysis="transient"`，默认横轴码 61 Time） |
-| `.str` | 2D 结构、Athena 1D `Coord1D` 深度剖面、Atlas 3D `mesh three.d` 层叠结构 |
-| 外部产物 | `results.final`、`.dat`、`.exp` 实验数据 |
+| `.log` | DC curves; AC small-signal (`analysis="ac"`, S/Y parameters read by code); transient (`analysis="transient"`, default x-axis is code 61, Time) |
+| `.str` | 2D structures; Athena 1D `Coord1D` depth profiles; Atlas 3D `mesh three.d` layered structures |
+| External artifacts | `results.final`, `.dat`, `.exp` experimental data |
 
-**未知字段码一律保留为 `code:<n>`，不猜语义** —— 猜错会静默产出"看起来合理但物理错误"的结果。
+**Unknown field codes are always kept as `code:<n>` — semantics are never guessed.** Guessing wrong silently produces results that look plausible but are physically incorrect.
 
-### 渲染（TonyPlot 风格版式）
+### Rendering (TonyPlot-style layout)
 
-曲线 PNG、2D 场量云图 / 材料图、1D 深度剖面图、3D 按 z 层切片图。
+Curve PNGs, 2D field contour / material maps, 1D depth-profile plots, 3D per-z-layer slice images.
 
-### 执行
+### Execution
 
-- 环境探测（安装根 / 示例库 / 授权 / 算力）、deck 静态检查（lint，不执行）
-- 案例工作区、异步作业、状态查询、取消、超时（默认不杀进程，避免脏状态）
-- **显式点集参数扫描**：`plan_sweep` → `run_sweep` → `sweep_results`（每点一份记录，共用 `sweep_id`）
-- **跨求解器显式分段执行**：仅 `athena → atlas`（`plan_deck` / `run_pipeline`），隐式交接以 `mesh infile=` 注入且全程可审计
-- 表面轮廓原语：`surface_profile`（2D，采样口径必填）
+- Environment probing (install root / example library / license / compute), deck static checks (lint, no execution)
+- Case workspaces, asynchronous jobs, status queries, cancellation, timeouts (processes are not killed by default, to avoid dirty state)
+- **Explicit-point-set parameter sweeps**: `plan_sweep` → `run_sweep` → `sweep_results` (one record per point, sharing a `sweep_id`)
+- **Explicit cross-solver staged execution**: `athena → atlas` only (`plan_deck` / `run_pipeline`); implicit handoffs are injected as `mesh infile=` and remain fully auditable
+- Surface-profile primitive: `surface_profile` (2D, sampling scheme is mandatory)
 
-### 证据链
+### Evidence chain
 
-每个数值都带出处，这是本项目与"输出一堆数字"的核心区别：
+Every number carries its provenance. This is what separates the project from "dumping a pile of numbers":
 
 ```
-ExperimentRecord  →  每次运行：deck sha256、产物 sha256、求解器版本、作业关联
-ValueEnvelope     →  每个派生值：source / 配方与版本 / inputs+sha256
+ExperimentRecord  →  per run: deck sha256, artifact sha256, solver version, job linkage
+ValueEnvelope     →  per derived value: source / recipe and version / inputs + sha256
                     / params / assumptions / verification / residuals
 ```
 
-- **反篡改是机器断言**：输入文件改动一个字节，对应信封自动降级 `failed`
-- **agent 自算值只能记 `unverified`** —— "通过"状态只留给能机器复算的内置配方
-  （否则契约会退化成自证）
-- 内置 4 个配方：二极管理想因子、硅消耗比、氧化厚度对照、MOS Vt
+- **Tamper resistance is a machine assertion**: change one byte of an input file and the corresponding envelope is automatically downgraded to `failed`.
+- **Agent-computed values can only be recorded as `unverified`.** A "passed" status is reserved for built-in recipes that can be recomputed by machine — otherwise the contract degenerates into self-certification.
+- Four built-in recipes: diode ideality factor, silicon consumption ratio, oxide thickness comparison, MOS Vt.
 
-### Skill 层（`skills/`，可独立分发）
+### Skill layer (`skills/`, separately distributable)
 
-- **core**：八步工作流 + **能力边界闸门**（G1–G5 / R1–R5）+ 证据链 + 结构出口 + 探针/受控退化
-- 三个领域包：`athena-process`（氧化/刻蚀/CMP/1D）、`atlas-dc`（直流/AC/瞬态/3D）、`pipeline`（athena→atlas）
-- **探针先于全量**（`probe_of` 关联探针与全量）+ **受控退化**（不收敛时按固定单变量序列排查，走完仍不收敛则问人）
+- **core**: eight-step workflow + **capability-boundary gate** (G1–G5 / R1–R5) + evidence chain + structure exports + probe / controlled degradation
+- Three domain packs: `athena-process` (oxidation / etch / CMP / 1D), `atlas-dc` (DC / AC / transient / 3D), `pipeline` (athena→atlas)
+- **Probe before the full run** (`probe_of` links a probe to its full run) + **controlled degradation** (on non-convergence, walk a fixed single-variable sequence; if it still fails, ask a human)
 
 ---
 
-## MCP 工具
+## MCP tools
 
-| 工具 | 作用 | 副作用 |
+| Tool | Purpose | Side effects |
 |---|---|---|
-| `detect_silvaco` | 安装根、示例库及来源、版本、授权状态、算力 | 只读（可能执行 `-h`） |
-| `check_deck` | deck 静态检查（lint，不执行） | 只读 |
-| `run_deck` | 提交 deck 到案例工作区并异步执行；`mode=probe` 仅是标签，`probe_of` 关联探针与全量 | 起进程、占算力 |
-| `plan_deck` / `run_pipeline` | `athena → atlas` 显式分段计划与执行 | `run_pipeline` 起进程 |
-| `get_job_status` / `cancel_job` | 作业状态、stdout 尾部、失败诊断 / 终止运行中作业 | 只读 / 杀进程 |
-| `read_results` | extract 标量 + 曲线 + 结构 + PNG（含结果契约信封） | 只读（写 PNG 到案例目录） |
-| `record_values` | 写入 agent 自算派生值（强制 `unverified`，输入 hash 入档） | 写记录 |
-| `plan_sweep` / `run_sweep` / `sweep_results` | 显式点集扫描计划、执行、结果矩阵（逐格带 `verification`） | 写计划 / 起进程 / 写矩阵 |
-| `surface_profile` | 2D 表面轮廓 h(x) 与区间统计（数学原语，非物理指标） | 写 CSV |
+| `detect_silvaco` | Install root, example library and its source, versions, license status, compute | Read-only (may run `-h`) |
+| `check_deck` | Deck static check (lint, no execution) | Read-only |
+| `run_deck` | Submit a deck to a case workspace and run it asynchronously; `mode=probe` is only a label, `probe_of` links probe and full run | Starts a process, uses compute |
+| `plan_deck` / `run_pipeline` | Explicit staged plan and execution for `athena → atlas` | `run_pipeline` starts a process |
+| `get_job_status` / `cancel_job` | Job state, stdout tail, failure diagnosis / terminate a running job | Read-only / kills process |
+| `read_results` | extract scalars + curves + structures + PNGs (with result-contract envelopes) | Read-only (writes PNGs into the case directory) |
+| `record_values` | Record agent-computed derived values (forced to `unverified`, input hashes archived) | Writes records |
+| `plan_sweep` / `run_sweep` / `sweep_results` | Explicit-point-set sweep plan, execution, result matrix (each cell carries `verification`) | Writes plan / starts processes / writes matrix |
+| `surface_profile` | 2D surface profile h(x) and interval statistics (a math primitive, not a physical metric) | Writes CSV |
 
-资源：`silvaco://install`、`silvaco://config`。
+Resources: `silvaco://install`, `silvaco://config`.
 
 ---
 
 ## CLI
 
-与 MCP 共用同一套能力，便于调试与脚本化。
+Shares the same capabilities as the MCP layer, for debugging and scripting.
 
 ```bash
-# 环境与静态检查
+# Environment and static checks
 python -m silvaco_mcp detect --json
 python -m silvaco_mcp check deck.in
 
-# 单次运行与结果
+# Single run and results
 python -m silvaco_mcp run deck.in --case mycase --wait
 python -m silvaco_mcp status [job_id]
 python -m silvaco_mcp results --case mycase --json
 
-# 探针（关联到全量作业或全量 deck 的 sha256）
+# Probe (linked to the full-run job or the full-run deck's sha256)
 python -m silvaco_mcp run probe.in --case mycase --mode probe \
-    --probe-of <全量 job_id 或全量 deck sha256> --wait
+    --probe-of <full-run job_id or full-run deck sha256> --wait
 
-# 参数扫描（显式点集，不做笛卡尔积）
+# Parameter sweep (explicit point set, no Cartesian product)
 python -m silvaco_mcp sweep-plan base.in --case mycase --points points.json
 python -m silvaco_mcp sweep-run --sweep <sweep_id> --wait
 python -m silvaco_mcp sweep-results --sweep <sweep_id>
 
-# 跨求解器分段
+# Cross-solver staging
 python -m silvaco_mcp plan deck.in --case mycase
 python -m silvaco_mcp pipeline deck.in --case mycase --wait
 
-# 直接看产物
+# Inspect artifacts directly
 python -m silvaco_mcp inspect out.log --x 2 --y 20 --png iv.png
 python -m silvaco_mcp inspect out.str --field 115 --png doping.png
 python -m silvaco_mcp inspect three_d.str --png slices/ --z-layer 8
 
-# 表面轮廓与自算值入档
+# Surface profile and recording computed values
 python -m silvaco_mcp profile --case mycase --x-range 0 3 1201 --interval 0 1
 python -m silvaco_mcp record --case mycase --file values.json
 ```
 
 <details>
-<summary>约定与常见坑（点击展开）</summary>
+<summary>Conventions and common pitfalls (click to expand)</summary>
 
-- **`profile --interval` 是闭区间** —— 开区间定义需把端点内缩
-  （例如题面要求 x∈(1,2) 时传 `1.0001 1.9999`，否则端点壁顶会被算进极值）
-- **`profile` 采样口径必填** —— `xs` / `x_range` / `x_step` / `mesh_nodes` 四选一；
-  **均值类统计量依赖口径**（网格非均匀时 `mesh_nodes` 与均匀口径可差数个百分点），
-  极值类不受影响
-- **3D 切片默认不出图** —— 必须显式 `--z-layer <n>`（1-based，与 `Z` 记录序号一致），
-  输出 `slice-materials-z<n>.png` 与 `slice-field-z<n>.png`。
-  **材料图可能各层相同**（层叠 3D 的材料数据只有一套截面），场量图才按层重取
-- **`sweep-plan --points`** 可给 JSON 文件或内联 JSON；
-  返回的 `points[].deck` 相对 `sweeps/<sweep_id>/`，每点案例名为 `<sweep_id>-<点名>`
-- **结构输出名只能是纯文件名** —— Athena 对带目录的 `structure outf=` **不报错、
-  退出码 0、但文件根本没写出来**；每次跑完要确认产物真的存在，不能只看作业状态
+- **`profile --interval` is a closed interval.** For an open-interval definition, shrink the endpoints inward — e.g. if the spec asks for x∈(1,2), pass `1.0001 1.9999`, otherwise the wall top at the endpoint is counted into the extrema.
+- **`profile` requires a sampling scheme.** Choose exactly one of `xs` / `x_range` / `x_step` / `mesh_nodes`. **Mean-type statistics depend on the scheme** — on a non-uniform mesh, `mesh_nodes` and a uniform scheme can differ by several percentage points. Extrema are unaffected.
+- **3D slices are not rendered by default.** `--z-layer <n>` is mandatory (1-based, matching the `Z` record indices), producing `slice-materials-z<n>.png` and `slice-field-z<n>.png`. **Material maps may be identical across layers** (a layered 3D structure carries only one cross-section of material data); only field maps are recomputed per layer.
+- **`sweep-plan --points`** accepts a JSON file or inline JSON. The returned `points[].deck` is relative to `sweeps/<sweep_id>/`, and each point's case name is `<sweep_id>-<point name>`.
+- **Structure output names must be bare filenames.** Athena **does not error** on a `structure outf=` containing a directory — exit code 0, but the file is never written. Always confirm the artifact actually exists after a run; do not rely on job state alone.
 
 </details>
 
-案例工作区结构：
+Case workspace layout:
 
 ```text
 cases/<case>/
-  <deck>.in          输入 deck
-  *.log / *.str      求解器产物
+  <deck>.in          input deck
+  *.log / *.str      solver artifacts
   logs/<job>.out     stdout + stderr
-  job-<id>.json      作业记录（可据此恢复状态）
-  record-<id>.json   实验记录 / 证据链信封
-  results/           PNG 输出
+  job-<id>.json      job record (state can be recovered from this)
+  record-<id>.json   experiment record / evidence-chain envelopes
+  results/           PNG output
 ```
 
 ---
 
-## 配置
+## Configuration
 
-| 变量 | 含义 | 默认 |
+| Variable | Meaning | Default |
 |---|---|---|
-| `SILVACO_HOME` | Silvaco 安装根目录 | 常见路径自动探测 |
-| `SILVACO_EXAMPLES` | 示例库根（`examples` 目录） | `<安装根>/examples` 或自动探测 |
-| `SILVACO_WORKSPACE` | 案例工作区根 | `./cases` |
-| `SILVACO_MAX_CONCURRENCY` | 并发仿真数 | 自动建议并封顶 2 |
-| `SILVACO_JOB_TIMEOUT` | 单任务超时（秒） | `3600` |
-| `SILVACO_MAX_RETRIES` | 进程启动失败重试上限（求解失败不重试） | `2` |
+| `SILVACO_HOME` | Silvaco install root | Auto-probed from common paths |
+| `SILVACO_EXAMPLES` | Example library root (the `examples` directory) | `<install root>/examples` or auto-probed |
+| `SILVACO_WORKSPACE` | Case workspace root | `./cases` |
+| `SILVACO_MAX_CONCURRENCY` | Concurrent simulations | Auto-suggested, capped at 2 |
+| `SILVACO_JOB_TIMEOUT` | Per-job timeout (seconds) | `3600` |
+| `SILVACO_MAX_RETRIES` | Retry limit for process-start failures (solver failures are not retried) | `2` |
 
-**安装根与示例库是两套独立路径**，需分别配置。
+**The install root and the example library are two independent paths** and must be configured separately.
 
-**示例库是可选知识源**：缺失时不影响执行已有 deck；只有新写 deck 才需要它
-（此时按 R4 请用户提供参考 deck，**不猜路径、不编造示例**）。
+**The example library is an optional knowledge source.** When it is missing, running an existing deck is unaffected; only writing a new deck needs it — in which case R4 applies and the user is asked for a reference deck. **Paths are never guessed and examples are never invented.**
 
 ---
 
-## 能力边界
+## Capability boundaries
 
-完整边界与证据锚见 [skills/COVERAGE.md](skills/COVERAGE.md) 与 [DESIGN.md](DESIGN.md)。
-**这里只列最容易踩的坑**：
+Full boundaries and evidence anchors are in [skills/COVERAGE.md](skills/COVERAGE.md) and [DESIGN.md](DESIGN.md). **Only the easiest traps are listed here.**
 
-### 硬限制
+### Hard limits
 
-- **只支持 Atlas / Athena**，以及 `athena → atlas` 显式分段（启动器一次只能运行一个工具）；
-  其他求解器（devedit / victory / mocasim / quest 等）在多求解器 deck 中会被拒绝
-- **`extract` 不可用** —— 它由 DeckBuild 解释，启动器路径下被**静默忽略**
-  （不产出 `results.final` / `.dat`）。替代：外部产物解析 + 4 个内置配方 + 显式点集扫描
-- **`loop` / `assign` 不可用** —— 同上；参数扫描用 `plan_sweep` 的显式点集
-- **退出码不可信** —— 失败时启动器也返回 0；成功判定看输出的失败/结束签名
-  （Atlas 打印 `finished at`，**Athena 成功时什么都不打印**）
+- **Only Atlas / Athena are supported**, plus explicit `athena → atlas` staging (the launcher runs one tool at a time). Other solvers (devedit / victory / mocasim / quest, etc.) are rejected in multi-solver decks.
+- **`extract` is unavailable.** It is interpreted by DeckBuild and is **silently ignored** under the launcher path (no `results.final` / `.dat` is produced). Alternatives: parsing external artifacts, the four built-in recipes, and explicit-point-set sweeps.
+- **`loop` / `assign` are unavailable** for the same reason; use `plan_sweep` with an explicit point set.
+- **Exit codes are not trustworthy.** The launcher returns 0 even on failure; success is judged from failure/termination signatures in the output (Atlas prints `finished at`; **Athena prints nothing on success**).
 
-### 状态档：不要把"能读"当成"能写"
+### Status tiers: do not mistake "can read" for "can write"
 
-| 状态 | 含义 |
+| Status | Meaning |
 |---|---|
-| **已验证** | 有数值锚 + 测试，**能对物理结论负责** —— 可直接自写 deck |
-| **读取已验证** | 产物能正确解析 / 分类 / 出图 / 原语可用，有锚 + 测试；**但不覆盖新写 deck 的物理正确性** |
-| **部分验证** | 只有 1 例锚 |
-| **未验证** | 无锚，需参考 deck（R4） |
-| **不支持** | 求解器 / 语句 / 几何模型不在能力内 |
+| **Validated** | Has numeric anchors + tests and **can stand behind physical conclusions** — decks may be written directly |
+| **Read-validated** | Artifacts are correctly parsed / classified / rendered and primitives work, with anchors + tests; **but this does not cover the physical correctness of newly written decks** |
+| **Partially validated** | Only one anchored example |
+| **Unvalidated** | No anchor; a reference deck is required (R4) |
+| **Unsupported** | Solver / statement / geometry model is out of scope |
 
-当前：**已验证**（热氧化、刻蚀、CMP、diode I-V、MOS Id-Vg、1D 结构）/
-**读取已验证**（AC、瞬态、3D、`.exp`）/ **部分验证**（注入、扩散、pipeline）/
-**未验证**（光刻、应力、击穿、光电-beam-thermal-mixedmode）。
+Currently: **Validated** (thermal oxidation, etch, CMP, diode I-V, MOS Id-Vg, 1D structures) / **Read-validated** (AC, transient, 3D, `.exp`) / **Partially validated** (implant, diffusion, pipeline) / **Unvalidated** (lithography, stress, breakdown, optoelectronic-beam-thermal-mixedmode).
 
-> **"读取已验证" ≠ 新写这些领域的 deck 已有物理背书。**
-> 后者仍需配方或参考 deck；派生量一律 `unverified`。
+> **"Read-validated" does not mean newly written decks in those areas have physical backing.**
+> The latter still requires a recipe or a reference deck; derived values stay `unverified`.
 
-### 结构维度的限制
+### Per-dimension limits
 
-- **1D**（Athena `Coord1D`）：支持深度剖面，**不支持表面轮廓**（`surface_profile` 显式拒绝）
-- **3D**（Atlas `mesh three.d`）：支持解析、摘要、按 z 层切片出图；
-  **不做体渲染 / 等值面 / 表面指标**（`surface_profile` 显式拒绝）
+- **1D** (Athena `Coord1D`): depth profiles are supported; **surface profiles are not** (`surface_profile` rejects explicitly).
+- **3D** (Atlas `mesh three.d`): parsing, summaries, and per-z-layer slice rendering are supported; **no volume rendering, isosurfaces, or surface metrics** (`surface_profile` rejects explicitly).
 
 ---
 
-## 测试
+## Testing
 
 ```bash
-# 离线测试（无需 Silvaco）
+# Offline tests (no Silvaco required)
 pytest -m "not corpus and not silvaco"
 
-# 真实语料回归（需要本机示例库）
-SILVACO_EXAMPLES=<examples 根> pytest -m corpus
+# Real-corpus regression (requires a local example library)
+SILVACO_EXAMPLES=<examples root> pytest -m corpus
 
-# 本机安装 / 端到端测试（需要可用安装与授权）
+# Local installation / end-to-end tests (requires a working install and license)
 pytest -m silvaco
 ```
 
-仓库不包含任何 Silvaco 生成文件。没有本机安装或示例库时，相关测试会清晰 skip
-并说明如何配置。
+The repository contains no Silvaco-generated files. Without a local install or example library, the relevant tests skip cleanly and explain how to configure them.
 
 ---
 
-## Skill 层打包
+## Packaging the Skill layer
 
-`skills/` 保持相对目录结构即可整体复制到支持 `SKILL.md` 的客户端技能目录，或整体打 zip 分发：
+Keep the relative directory structure of `skills/` to copy it wholesale into a client skill directory that supports `SKILL.md`, or zip it for distribution:
 
 ```text
 skills/
-  COVERAGE.md                    能力覆盖登记（唯一权威边界）
-  README.md                      skill 包说明与加载方式
-  silvaco-core/                  入口：工作流 + gate + 证据链 + 结构出口 + 探针/退化
+  COVERAGE.md                    capability coverage registry (authoritative boundary)
+  README.md                      skill package notes and loading
+  silvaco-core/                  entry: workflow + gate + evidence chain + structure exports + probe/degradation
     SKILL.md
     references/                  workflow / gate / evidence / structures
                                  probe-and-degrade / examples-search
     scripts/                     classify_request.py / find_examples.py
-  silvaco-athena-process/        工艺包：氧化 / 刻蚀 / CMP；1D 读取
-  silvaco-atlas-dc/              器件包：直流 I-V / Vt；AC / 瞬态 / 3D 读取与切片
-  silvaco-pipeline/              athena → atlas 显式分段
+  silvaco-athena-process/        process pack: oxidation / etch / CMP; 1D reading
+  silvaco-atlas-dc/              device pack: DC I-V / Vt; AC / transient / 3D reading and slicing
+  silvaco-pipeline/              explicit athena → atlas staging
 ```
 
-- `SKILL.md` frontmatter 为 `name` + `description`
-- 领域包通过**相对路径**引用 `../silvaco-core/references/...`，
-  所以请整体复制各包、保持目录结构
-- `scripts/` 下两个脚本可独立执行（不依赖 `silvaco_mcp` 包）；
-  实际跑仿真 / 读结果需先安装本 Python 包
-- 打包后仍以 `COVERAGE.md` 为唯一能力边界
+- `SKILL.md` frontmatter carries `name` and `description`.
+- Domain packs reference `../silvaco-core/references/...` by **relative path**, so copy the packs together and preserve the structure.
+- The two scripts under `scripts/` run standalone (no dependency on the `silvaco_mcp` package); actually running simulations or reading results requires installing this Python package.
+- After packaging, `COVERAGE.md` remains the single capability boundary.
 
 ---
 
-## 安全边界
+## Security boundary
 
-`run_deck` 执行的是调用方提供的 deck，**等价于以当前用户权限运行任意仿真脚本**。
-本服务只应在可信的本地环境中使用。
+`run_deck` executes a caller-supplied deck, which is **equivalent to running an arbitrary simulation script with the current user's privileges**. This service should only be used in a trusted local environment.
 
 ---
 
-## 目录结构
+## Repository layout
 
 ```text
 src/silvaco_mcp/
-  ssf.py log.py structure.py fields.py   解析层
-  render/ analytic/                      渲染与解析对照
-  config.py                              运行配置与路径解析
-  exec/                                  探测、检查、工作区、作业、执行、扫描、证据链、结果回读
-  server.py                              MCP 入口
-  cli.py                                 命令行入口
-docs/FORMAT.md                            实测格式与执行链结论
-skills/                                   Skill 层（能力边界 + 工作流 + 领域包）
-tests/                                    离线测试与夹具
-DESIGN.md                                 设计思路、实测依据与 v1.0 结项段
-NOTICE                                    第三方参考与许可声明
+  ssf.py log.py structure.py fields.py   parsing layer
+  render/ analytic/                      rendering and analytic comparison
+  config.py                              runtime configuration and path resolution
+  exec/                                  probing, checks, workspaces, jobs, execution, sweeps,
+                                         evidence chain, result reading
+  server.py                              MCP entry point
+  cli.py                                 command-line entry point
+docs/FORMAT.md                            measured format and execution-chain findings
+skills/                                   Skill layer (capability boundary + workflow + domain packs)
+tests/                                    offline tests and fixtures
+DESIGN.md                                 design rationale, measured evidence, and the v1.0 wrap-up section
+NOTICE                                    third-party references and license notices
 ```
 
 ---
 
-## 版本说明
+## Versioning
 
-- 文档结项版本：**v1.0**（能力边界与延后清单见 [DESIGN.md](DESIGN.md) 的「v1.0 结项段」）
-- `pyproject.toml` 中的**包版本为 `0.1.0`**，与文档结项版本独立管理
+- Documentation wrap-up version: **v1.0** (capability boundaries and the deferred list are in the "v1.0 wrap-up" section of [DESIGN.md](DESIGN.md)).
+- The **package version in `pyproject.toml` is `0.1.0`**, managed independently of the documentation version.
 
 ---
 
-## 许可证
+## License
 
-[MIT License](LICENSE) © 2026 wuyong-exe。
-第三方参考（TonyPlotPy，MIT）见 [NOTICE](NOTICE)。
+[MIT License](LICENSE) © 2026 wuyong-exe.
+Third-party references (TonyPlotPy, MIT) are in [NOTICE](NOTICE).
