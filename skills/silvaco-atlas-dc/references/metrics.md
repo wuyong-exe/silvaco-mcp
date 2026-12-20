@@ -71,7 +71,9 @@ python -m silvaco_mcp results --case <case> \
 
 ## 3D 结构（读取已验证，部分支持）
 
-3D 不出图、`surface_profile` 显式拒绝、氧化/面形配方跳过；JSON 摘要字段
+3D 默认不出图；按 z 层切片用 `inspect --png --z-layer <n>`（1-based）出材料图 +
+场量云图（`slice-materials-z<n>.png` / `slice-field-z<n>.png`），不做体渲染/等值面/
+表面指标；`surface_profile` 显式拒绝、氧化/面形配方跳过；JSON 摘要字段
 （`bounds3d`/`prisms`/`z_levels`/`layer_materials`/`diagnostics`）与未知码口径见
 `../../silvaco-core/references/structures.md`。
 

@@ -633,6 +633,8 @@ probe/full 差异与探针目的
 
 > **v0.11 状态（2026-12-18）**：DESIGN §3.3/§3.6 方法论落地——`ExperimentRecord.probe_of` 接通（`run_deck(mode="probe", probe_of=<全量 job_id 或全量 deck sha256>)`；CLI `--probe-of`；MCP 工具/RecordStore 透传，不改 deck 与求解器语义）；新增 `silvaco-core/references/probe-and-degrade.md`（探针只证明能启动/收敛/产物可读、**不证明物理可信度**；受控退化固定单变量序列：关复杂模型 → 换 GUMMEL → 减小偏压步长 → 粗网格，走完仍不收敛则问人）；`COVERAGE.md` 登记探针/受控退化方法论规程。
 
+> **v0.12 状态（2026-12-20）**：3D 结构按 z 层切片出图——新增 `structure.slice_layer(structure, layer)`（0-based，`dataclasses.replace` 构造 `dimension=2` 视图；`triangles`/`triangle_regions`/`region_materials` 复用截面数据，`fields`/`node_materials` 按 `layer*base+base` 展开索引切）；CLI `inspect --png --z-layer <n>`（1-based）写 `slice-materials-z<n>.png` + `slice-field-z<n>.png`（默认不出图，`read_results` 仍只摘要；码 600 是层号、排除可画字段）；材料图可能每层相同、场量图按层重取；不做体渲染/等值面/表面指标，`surface_profile` 仍显式拒绝；3D 仍为"读取已验证（部分支持）"。
+
 ---
 
 ## 12. 核心设计原则（一句话各）

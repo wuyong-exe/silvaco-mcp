@@ -67,7 +67,8 @@ _READ_VERIFIED_WARNINGS = {
     "transient": "读取已验证：新写 deck 仍需参考 deck；派生结论不得标已验证"
                  "（瞬态 solve tran/transient）",
     "3d": "读取已验证：新写 deck 仍需参考 deck；派生结论不得标已验证"
-          "（3D 结构 mesh three.d：摘要可读；出图与 surface_profile 不支持）",
+          "（3D 结构 mesh three.d：摘要可读；按 z 层切片出图；"
+          "不做体渲染/等值面/表面指标；surface_profile 显式拒绝）",
 }
 
 

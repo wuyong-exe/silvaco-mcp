@@ -37,4 +37,4 @@ python -m silvaco_mcp pipeline deck.in --case m5 --wait --json
 5. **只验过 1 例**：mos1ex01。其它工艺→器件案例要先要参考 deck，并标未验证。
 6. **3D 交接未验证**：Athena 段产 3D 结构时 Atlas 段能否消费尚未实测；本轮只登记现状，
    3D 结构读取/摘要边界见 `../../silvaco-core/references/structures.md`
-   （不出图、`surface_profile` 拒绝）。
+   （默认不出图、按 z 层切片需显式 `--z-layer`、`surface_profile` 拒绝）。

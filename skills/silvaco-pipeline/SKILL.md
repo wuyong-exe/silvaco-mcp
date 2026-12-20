@@ -38,8 +38,9 @@ python -m silvaco_mcp pipeline <deck.in> --case <case> --wait
 ## 3D 结构交接现状（本轮只登记，不深挖）
 
 - 读取 3D 结构（Atlas `mesh three.d`）的解析/摘要出口见
-  `../silvaco-core/references/structures.md`：只给 JSON 摘要（`bounds3d`/`prisms`/
-  `z_levels`/`layer_materials`/`diagnostics`），**不出图**，`surface_profile` 显式拒绝。
+  `../silvaco-core/references/structures.md`：JSON 摘要（`bounds3d`/`prisms`/
+  `z_levels`/`layer_materials`/`diagnostics`），默认不出图、按 z 层切片需显式
+  `--z-layer`，`surface_profile` 显式拒绝。
 - **Athena 段产 3D 结构时 Atlas 段能否消费未验证**；本包仍只支持已验证的 2D
   `athena → atlas` 交接（mos1ex01 一例）。遇到 3D 跨段 deck：按 R4 要参考 deck/实测结果，
   不要假设能跑或能正确交接。

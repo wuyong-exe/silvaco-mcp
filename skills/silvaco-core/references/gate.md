@@ -45,9 +45,11 @@
   时间步进语句）：按码 61（Time）判定；默认横轴 61。
   缺 61 且 deck 含时间步进 → `suspected_transient`，**拒绝默认出图**（显式 `x_code`
   可出图）；`metrics.transient` 原语。**重跑闸门比解析值，不比 sha256**。
-- **3D 结构**（`mesh three.d` / `z.mesh`）：摘要与材料分层统计可读；**不出图**
-  （`inspect --png` exit 5 不写文件、`read_results` 跳过 2D 材料/云图）；
-  `surface_profile` 显式拒绝；氧化/面形配方跳过；详见 `structures.md`。
+- **3D 结构**（`mesh three.d` / `z.mesh`）：摘要与材料分层统计可读；
+  **按 z 层切片出图**（显式 `inspect --png --z-layer <n>`，1-based，写
+  `slice-materials-z<n>.png`/`slice-field-z<n>.png`；默认不出图，`read_results`
+  仍跳过 2D 材料/云图）；不做体渲染/等值面/表面指标；`surface_profile` 显式拒绝；
+  氧化/面形配方跳过；详见 `structures.md`。
 - **`.exp` 实验数据**：与 `.dat` 同构解析（读取已验证），不涉及 deck 闸门。
 
 ## 话术（超界时说什么）

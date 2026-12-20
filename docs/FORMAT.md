@@ -370,9 +370,29 @@ Athena 的 `line x loc=0..1` 一维网格（implant/diffusion 的自然产物）
 20 点 / 6 码一致，最大相对差 **8.6e-10**（`tests/test_structure3d_e2e.py`，
 容差 1e-5）。3D `.str` 无官方对照，只用实测记录结构锚定。
 
-**本轮范围**：3D 不出图（`--png` 明确报"3D 出图待后续"，不静默出 2D 图）；
-`surface_profile` 对 3D 显式拒绝；`read_results` / `inspect` 给 JSON 摘要
-（`bounds3d`、`prisms`、`z_levels`、`layer_materials`、`diagnostics`）。
+**默认出口**：`read_results` / `inspect` 给 JSON 摘要
+（`bounds3d`、`prisms`、`z_levels`、`layer_materials`、`diagnostics`）；
+`surface_profile` 对 3D 显式拒绝；默认不出图。
+
+### 3.6.1 3D 切片出图（2026-12-20 实测）
+
+- **切片规则**：节点按 layer-major 展开（`index = layer * node_count + base`，
+  `layer` 0-based）；按 z 层取 `indices = layer * node_count + arange(node_count)`。
+  每层 `xy` 相同（`np.tile`）；`triangles`（600 个截面三角形）索引为
+  0..node_count-1 的**截面节点**，`triangle_regions`/`region_materials` 也是
+  **一套截面数据** → 直接复用，切片视图 `dimension=2` 可交给现有 2D 渲染器。
+- **两类图的差异（实测 `diodeex06`）**：
+  - **场量云图是真切片**：`fields[code]` 是展开级，必须按 `indices` 重取；
+    `diodeex06` 的 33 个字段中有 22 个随层变化（如 100 电势、103 |E|、613），
+    115 净掺杂在层间相同。
+  - **材料图可能每层相同**：`triangles`/`triangle_regions`/`region_materials`
+    只有一套截面；实测 `diodeex06` 每层材料均为 3（Silicon），16 层材料图相同。
+- **码 `600` 是 z 层号**（`Z` 记录序号 1..L）：不作为可画字段；
+  CLI 显式 `--field 600` 必须拒绝。`613` 等未知码仍保持 `code:<n>`。
+- **入口**：`inspect <3d.str> --png <输出路径或目录> --z-layer <n>`（层号 1-based，
+  与 `Z` 记录序号/码 600 一致）→ `slice-materials-z<n>.png` +
+  `slice-field-z<n>.png`；未给 `--z-layer` 返回 exit 5 且不写文件；
+  `read_results` 默认仍不出图。**不做体渲染/等值面/表面指标**。
 
 ### 3.7 实验数据 `.exp`（2026-12-16）
 

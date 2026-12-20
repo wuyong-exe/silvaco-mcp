@@ -22,6 +22,8 @@
     指定 `x_code`/`--x`。首码常是源电压，冒充时间轴会画出看似 DC 的图。
 11. **重跑闸门比解析值**：瞬态 `.log` 与 3D `.str` 同版本重跑数值逐点相同，
     但文件第 2 行创建时间戳不同；不要比 sha256。
-12. **3D 结构不出图**：`read_results` 只出曲线图并跳过 3D 结构图；`inspect --png`
-    对 3D 返回 exit 5 且不写文件；`surface_profile` 显式拒绝。细节见
+12. **3D 默认不出图、切片需显式层号**：`read_results` 仍只出曲线图并跳过 3D 结构图；
+    `inspect --png --z-layer <n>`（1-based）才写 `slice-materials-z<n>.png` +
+    `slice-field-z<n>.png`；未给 `--z-layer` 返回 exit 5 且不写文件；材料图可能每层相同，
+    场量图按层重取；`surface_profile` 显式拒绝。细节见
     `../../silvaco-core/references/structures.md`。

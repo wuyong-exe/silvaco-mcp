@@ -3,8 +3,9 @@
 Silvaco TCAD 的 MCP 工具层：让 agent 能探测环境、静态检查 deck、提交仿真、
 查询作业、回读结果。设计见 [DESIGN.md](DESIGN.md)。
 
-当前进度：**skill 层 v0.9**——core 工作流 + 能力边界闸门 + 三个领域包；
-覆盖边界见 [skills/COVERAGE.md](skills/COVERAGE.md)（AC/瞬态/3D/`.exp` 为“读取已验证”，
+当前进度：**v0.12**——core 工作流 + 能力边界闸门 + 三个领域包 + 路径可移植 +
+探针/受控退化方法论 + 3D 按 z 层切片出图；覆盖边界见
+[skills/COVERAGE.md](skills/COVERAGE.md)（AC/瞬态/3D/`.exp` 为“读取已验证”，
 新写这些领域的 deck 仍需参考 deck）。
 
 ## 工具
@@ -78,12 +79,14 @@ deck 与产物的 sha256、作业关联、派生值信封。每个派生值携�
   过冲/调节时间原语。重跑闸门**比对解析后的数值**，不能比 `.log` 的 sha256
   （实测数值逐点相同，仅创建时间戳不同）。3D `.str` 同样带创建时间戳，
   重跑闸门也按解析后的数值比对。
-- **3D 结构（Atlas `mesh three.d`）支持解析与摘要，3D 出图待后续**：
+- **3D 结构（Atlas `mesh three.d`）支持解析、摘要与按 z 层切片出图**：
   `dimension=3`，节点按 z 层展开（`xy` 保持 `(N,2)`，`xyz` 为 `(N,3)`），
   新增 `bounds3d()` 与 `prisms`；`read_results` / `inspect --json` 给
-  JSON 摘要 + 材料分层统计；`--png` 请求 3D 出图会**明确报错**（不静默出
-  2D 图），`surface_profile` 对 3D 显式拒绝。未知字段码（`613`/`611` 等）
-  保持 `code:<n>`。
+  JSON 摘要 + 材料分层统计；默认不出图，**显式** `inspect --png --z-layer <n>`
+  （1-based）按层写 `slice-materials-z<n>.png` + `slice-field-z<n>.png`
+  （材料图可能每层相同、场量图按层重取；码 600 是层号、不作为可画字段）；
+  不做体渲染/等值面/表面指标，`surface_profile` 对 3D 显式拒绝。
+  未知字段码（`613`/`611` 等）保持 `code:<n>`。
 - **实验数据 `.exp`** 与 `.dat` 同构，`read_extract` 一并扫描并复用解析器。
 - 超时默认**不杀进程**（避免脏状态），只放弃结果；需要终止请用 `cancel_job`。
 

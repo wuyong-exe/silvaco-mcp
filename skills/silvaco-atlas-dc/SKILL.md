@@ -16,8 +16,9 @@ description: Silvaco Atlas 器件仿真的领域包：支持 mesh/region/electro
   deck**，派生结论一律 `unverified`。
 - **未验证**（R4）：击穿/碰撞电离、beam、thermal、optical、mixedmode。
 - **不支持**：非 atlas 求解器、`extract`（除 vt/vth）、`loop`/`assign`。
-- **3D 结构**（`mesh three.d` / `z.mesh`）：解析与 JSON 摘要可读、**不出图**、
-  `surface_profile` 显式拒绝；详见 `../silvaco-core/references/structures.md`。
+- **3D 结构**（`mesh three.d` / `z.mesh`）：解析与 JSON 摘要可读；按 z 层切片出图
+  （显式 `inspect --png --z-layer <n>`；不做体渲染/等值面/表面指标），`surface_profile`
+  显式拒绝；详见 `../silvaco-core/references/structures.md`。
 
 ## 支持语句（第一版）
 
@@ -64,4 +65,4 @@ description: Silvaco Atlas 器件仿真的领域包：支持 mesh/region/electro
 5. 字段码静态表不覆盖全部；结合 `Q`/`o` 记录，未知码保持 `code:<n>`。
 6. AC/瞬态默认横轴不要替换成首码；`suspected_transient` 下必须显式指定横轴。
 7. 瞬态 `.log` 与 3D `.str` 重跑闸门**比解析值，不比 sha256**（仅创建时间戳行不同）。
-8. 3D 结构本轮不出图；`surface_profile` 显式拒绝。
+8. 3D 默认不出图，按 z 层切片需显式 `--z-layer`（1-based）；`surface_profile` 显式拒绝。

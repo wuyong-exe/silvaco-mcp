@@ -260,7 +260,7 @@ def test_gate_read_verified_allow_with_warnings() -> None:
             "transient", ("读取已验证", "新写 deck 仍需参考 deck")),
         "go atlas\nmesh three.d\nz.mesh l=0 spacing=0.1\nquit\n": (
             "3d", ("读取已验证", "新写 deck 仍需参考 deck",
-                   "出图与 surface_profile 不支持")),
+                   "按 z 层切片出图", "不做体渲染", "surface_profile 显式拒绝")),
     }
     for text, (feature, expected) in cases.items():
         result = classify_request.classify(text)
@@ -319,6 +319,23 @@ def _gate_md_g3_section() -> str:
 
 def _token_re(token: str) -> str:
     return r"(?i)(?<![A-Za-z0-9_])" + re.escape(token) + r"(?![A-Za-z0-9_])"
+
+
+def test_3d_slice_docs_synced() -> None:
+    structures = (
+        SKILLS / "silvaco-core" / "references" / "structures.md"
+    ).read_text(encoding="utf-8")
+    assert "slice-materials-z<n>.png" in structures
+    assert "slice-field-z<n>.png" in structures
+    assert "材料图可能每层相同" in structures
+    assert "不做体渲染/等值面/表面指标" in structures
+    coverage = (SKILLS / "COVERAGE.md").read_text(encoding="utf-8")
+    assert "按 z 层切片出图" in coverage
+    assert "读取已验证（部分支持）" in coverage
+    gate = (
+        SKILLS / "silvaco-core" / "references" / "gate.md"
+    ).read_text(encoding="utf-8")
+    assert "按 z 层切片出图" in gate
 
 
 def test_probe_and_degrade_docs_and_coverage() -> None:

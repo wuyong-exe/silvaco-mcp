@@ -3,7 +3,7 @@
 本文件是 skill 层**唯一权威**的能力边界。任何 skill 正文不得把这里标"未验证/不支持"的
 内容说成已验证。
 
-- 更新日期：2026-12-18
+- 更新日期：2026-12-20
 - 语料基线：开发机实测环境（2026-12-11 扫描，非默认路径；示例库由 `SILVACO_EXAMPLES`/`SILVACO_HOME` 解析）的 1811 个 `.in`
 - 维护规则：每扩一个领域加一行；新增"已验证"必须有锚（tests/data、官方 log、或独立复核的盲测）
   与对应测试；没有锚的只能标"未验证"。
@@ -40,7 +40,7 @@
 | — | `extract` | **不支持** | — | — | 558 deck（31%）；仅 `vt`/`vth` 有配方替代 |
 | — | `loop` / `assign` / `l.end` | **不支持** | — | — | 改用 `plan_sweep` 显式点集 |
 | — | devedit / victory / mocasim / quest / clever / smartspice 等 | **不支持** | — | — | 语料约 300 deck（含 Devedit/Victory 3D） |
-| — | 3D 结构（Atlas `mesh three.d`） | **读取已验证（部分支持）** | `diodeex06`：336 截面节点 × 16 层 = 5376 节点 / 600 截面三角形 / 9000 三棱柱；官方 5.22.1.R vs 本机 5.30.0.R，20 点 / 6 码最大相对差 8.6e-10 | `tests/test_structure3d.py`、`tests/test_structure3d_e2e.py` | `dimension=3`，节点按 z 层展开（`xy` `(N,2)`、`xyz` `(N,3)`），`bounds3d`/`prisms`，JSON 摘要含 `z_levels`/`layer_materials`/`diagnostics`。**本轮不出图**（`inspect --png` exit 5 不写文件；`read_results` 只出曲线图并跳过 2D 材料/云图）；`surface_profile` 显式拒绝；氧化/面形配方跳过；未知码 600/613/611/612/610 保持 `code:<n>`；重跑闸门比解析值不比 sha256 |
+| — | 3D 结构（Atlas `mesh three.d`） | **读取已验证（部分支持）** | `diodeex06`：336 截面节点 × 16 层 = 5376 节点 / 600 截面三角形 / 9000 三棱柱；官方 5.22.1.R vs 本机 5.30.0.R，20 点 / 6 码最大相对差 8.6e-10；切片夹具/边界 `tests/test_structure3d_slice.py` | `tests/test_structure3d.py`、`tests/test_structure3d_e2e.py`、`tests/test_structure3d_slice.py` | `dimension=3`，节点按 z 层展开（`xy` `(N,2)`、`xyz` `(N,3)`），`bounds3d`/`prisms`，JSON 摘要含 `z_levels`/`layer_materials`/`diagnostics`。**按 z 层切片出图（材料图 + 场量云图）**：显式 `inspect --png --z-layer <n>`（1-based）→ `slice-materials-z<n>.png`/`slice-field-z<n>.png`；默认不出图（`read_results` 仍只摘要并跳过 2D 结构图）；材料图可能每层相同，场量图按层重取；不做体渲染/等值面/表面指标；`surface_profile` 显式拒绝；氧化/面形配方跳过；未知码 600/613/611/612/610 保持 `code:<n>`（600 为层号，不作为可画字段）；重跑闸门比解析值不比 sha256 |
 | — | 实验数据 `.exp` | **读取已验证** | `aniiex04_1.exp` 72 点、`sicex04_0.exp` 39 点；与 `.dat` 同构解析 | `tests/test_extract.py` | `read_extract` 同时扫描 `*.dat` + `*.exp`，复用 `read_dat_curve`；不涉及 deck 闸门 |
 | — | **1D 结构（Athena `Coord1D`）** | **已验证** | `aniiex04_1.str` 解析 + 官方 `.dat` 剖面锚（逐点最大相对差 3.4e-6）；`tests/fixtures/profile1d.ssf` 手算剂量/结深 | `tests/test_profile1d.py`、`tests/test_profile1d_e2e.py` | 无三角网格；`surface_profile` 明确拒绝，出口是 `profile-<code>.png` + `metrics/profile1d` 原语（峰/剂量/结深，结果 `unverified`）；与 `implant`/`diffus` 工艺写法是不同维度 |
 | 方法论 | 探针（cheap proxy） | **规程已落地** | DESIGN §3.3；`ExperimentRecord.probe_of` 接通（全量 `job_id` 或全量 deck sha256） | `tests/test_record.py`、`tests/test_probe.py` | 探针 deck 由 agent 生成、MCP 不改写；只证明能启动/收敛/产物可读，**不证明物理可信度** |
@@ -62,7 +62,7 @@
 
 > "能启动 73.9%" ≠ "能做对"。能力分档（上表除方法论行外）：**已验证**（热氧化、刻蚀、
 > CMP、diode I-V、MOS Id-Vg、1D 结构）/ **读取已验证**（AC、瞬态、3D、`.exp`；
-> 其中 3D 部分支持：不出图、`surface_profile` 拒绝）/ **部分验证（1 例）**（注入、扩散、
+> 其中 3D 部分支持：按 z 层切片出图（不做体渲染/等值面/表面指标）、`surface_profile` 拒绝）/ **部分验证（1 例）**（注入、扩散、
 > pipeline）/ **未验证**（光刻、应力、击穿/碰撞电离、光电-beam-thermal-mixedmode）/
 > **不支持**（`extract`、`loop`/`assign`、其他求解器）。
 > 方法论规程登记（不是新物理能力）：探针（cheap proxy）、受控退化（收敛排错）。
