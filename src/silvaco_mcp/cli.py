@@ -34,7 +34,7 @@ from .fields import describe_structure_code
 from .log import read_curves
 from .models import CurveSet, Structure
 from .render import render_curves, render_field, render_materials, render_profile_1d
-from .structure import read_structure
+from .structure import _LAYER_CODE, read_structure, slice_layer
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -52,6 +52,9 @@ def build_parser() -> argparse.ArgumentParser:
                          help="纵轴字段码，可重复")
     inspect.add_argument("--field", type=int, default=None,
                          help=".str 的字段码（默认第一个已知字段）")
+    inspect.add_argument("--z-layer", type=int, default=None,
+                         help="3D 结构切片层号（1-based，与 Z 记录序号一致；"
+                              "需配合 --png）")
     inspect.add_argument("--log-x", action="store_true")
     inspect.add_argument("--log-y", action="store_true")
     inspect.add_argument("--scale", choices=("linear", "log", "symlog"), default=None)
@@ -247,14 +250,71 @@ def _inspect(args: argparse.Namespace) -> int:
             print(json.dumps(summary, ensure_ascii=False, indent=2))
         else:
             _print_structure_summary(payload)
+        if args.z_layer is not None and payload.dimension != 3:
+            print("出图失败: --z-layer 仅适用于 3D 结构", file=sys.stderr)
+            return 5
         if args.png:
             if payload.dimension == 3:
-                print(
-                    "出图失败: 3D 结构本轮不出图（3D 出图待后续）；"
-                    "请用 --json 查看 3D 摘要与材料分层统计",
-                    file=sys.stderr,
+                if args.z_layer is None:
+                    print(
+                        "出图失败: 3D 结构切片需显式指定 --z-layer <n>"
+                        "（1-based，与 Z 记录序号一致）；或用 --json 查看摘要",
+                        file=sys.stderr,
+                    )
+                    return 5
+                try:
+                    sliced = slice_layer(payload, args.z_layer - 1)
+                except ValueError as error:
+                    print(f"出图失败: {error}", file=sys.stderr)
+                    return 5
+                renderable = [
+                    code for code in sliced.field_codes if code != _LAYER_CODE
+                ]
+                if args.field is not None:
+                    if args.field == _LAYER_CODE:
+                        print("出图失败: 码 600 是 z 层号，不作为可画字段",
+                              file=sys.stderr)
+                        return 5
+                    chosen: int | None = args.field
+                elif renderable:
+                    chosen = _default_slice_field(sliced, renderable)
+                else:
+                    chosen = None
+                if chosen is not None and not sliced.has(chosen):
+                    print(
+                        f"出图失败: 切片没有字段 {chosen}（可用: {renderable}）",
+                        file=sys.stderr,
+                    )
+                    return 5
+                target = args.png
+                out_dir = (
+                    target if (target.is_dir() or target.suffix == "")
+                    else target.parent
                 )
-                return 5
+                out_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    materials = render_materials(sliced)
+                except (ValueError, SilvacoError) as error:
+                    print(f"出图失败: 材料切片渲染失败: {error}", file=sys.stderr)
+                    return 5
+                mat_path = out_dir / f"slice-materials-z{args.z_layer}.png"
+                _write_png(mat_path, materials)
+                if chosen is not None:
+                    try:
+                        field_png = render_field(
+                            sliced, chosen, scale=args.scale
+                        )
+                    except (ValueError, SilvacoError) as error:
+                        print(f"出图失败: 场量切片渲染失败: {error}",
+                              file=sys.stderr)
+                        return 5
+                    field_path = out_dir / f"slice-field-z{args.z_layer}.png"
+                    _write_png(field_path, field_png)
+                else:
+                    print("3D 切片没有可画场量（仅输出材料图）",
+                          file=sys.stderr)
+                print(f"切片    {sliced.diagnostics[0]}")
+                return 0
             try:
                 if payload.dimension == 1:
                     code = (
@@ -295,6 +355,14 @@ def _default_field(structure: Structure) -> int:
         if structure.has(code):
             return code
     return structure.field_codes[0]
+
+
+def _default_slice_field(structure: Structure, renderable: list[int]) -> int:
+    """3D 切片默认场量：避开层号 600；优先常用物理量。"""
+    for code in (115, 149, 100, 124):
+        if code in renderable and structure.has(code):
+            return code
+    return renderable[0]
 
 
 def _write_png(path: Path, data: bytes) -> None:

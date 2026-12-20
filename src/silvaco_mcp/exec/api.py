@@ -978,8 +978,8 @@ def surface_profile(
             "ok": False,
             "error": "3D 结构没有表面轮廓概念：表面轮廓是竖直线与 2D 三角边"
                      "求交，3D 网格（mesh three.d）不是 2D 三角截面。"
-                     "本轮不支持 3D 表面提取；请用 read_results / inspect "
-                     "读 3D JSON 摘要与材料分层统计",
+                     "不做 3D 表面指标；请用 read_results / inspect 读 3D JSON 摘要"
+                     "与材料分层统计，或用 inspect --png --z-layer <n> 看切片",
         }
     if structure_obj.dimension != 2:
         return {

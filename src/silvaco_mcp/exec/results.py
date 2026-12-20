@@ -256,7 +256,7 @@ def compute_values(
             else:
                 notes.append(
                     "3D 结构：氧化类/面形配方按 2D 截面定义，不适用，已跳过"
-                    "（本轮 3D 不出图；看摘要与材料分层统计）"
+                    "（切片需用 inspect --png --z-layer <n>；看摘要与材料分层统计）"
                 )
     elif structure is not None:
         str_ref = InputRef(file=str(structure.source), sha256=structure_sha256 or "")
@@ -381,12 +381,12 @@ def collect_results(
 
 
 def _report_structure_3d(collected: Collected) -> None:
-    """3D 结构：本轮不出图，只留摘要/材料分层统计（由 summarize 给出）。"""
+    """3D 结构：默认不出图（切片需显式层），只留摘要/材料分层统计。"""
     structure = collected.structure
     assert structure is not None
     collected.notes.append(
-        "3D 结构：本轮不出图（3D 出图待后续）；已跳过 2D 材料图/云图，"
-        "结果给 JSON 摘要与材料分层统计"
+        "3D 结构：默认不出图（切片需用 inspect --png --z-layer <n>）；"
+        "已跳过 2D 材料图/云图，结果给 JSON 摘要与材料分层统计"
     )
     if not structure.field_codes:
         collected.notes.append("3D 结构没有任何场量")
