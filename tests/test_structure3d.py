@@ -17,7 +17,7 @@ from silvaco_mcp.errors import NotStructureFile
 from silvaco_mcp.exec.api import surface_profile
 from silvaco_mcp.exec.results import collect_results, summarize
 from silvaco_mcp.fields import STRUCTURE_FIELDS, describe_structure_code
-from silvaco_mcp.structure import read_structure
+from silvaco_mcp.structure import read_structure, slice_layer
 
 FIXTURE = "structure3d.ssf"
 
@@ -49,7 +49,8 @@ def test_layered_3d_parse(fixtures: Path) -> None:
 
     np.testing.assert_allclose(structure.field(600), [1, 1, 1, 1, 2, 2, 2, 2])
     np.testing.assert_allclose(
-        structure.field(115), [1e15] * 4 + [1e16] * 4
+        structure.field(115),
+        [1e13, 3e13, 1e13, 2e13] + [1e12, 2e12, 3e12, 1e12],
     )
     np.testing.assert_allclose(structure.field(613), [0.0] * 4 + [0.5] * 4)
     assert set(structure.node_materials.tolist()) == {3}
@@ -136,7 +137,8 @@ def test_collect_results_3d_skips_render(tmp_path: Path, fixtures: Path) -> None
 
     assert collected.structure is not None
     assert collected.pngs == []
-    assert any("3D 出图待后续" in note for note in collected.notes)
+    assert any("默认不出图" in note for note in collected.notes)
+    assert any("--z-layer" in note for note in collected.notes)
 
     payload = summarize(collected, case)
     structure = payload["structure"]
@@ -163,4 +165,5 @@ def test_cli_inspect_png_3d_errors(fixtures: Path, tmp_path: Path, capsys) -> No
     code = cli.main(["inspect", str(fixtures / FIXTURE), "--png", str(target)])
     assert code == 5
     assert not target.exists()
-    assert "3D" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "3D" in err and "--z-layer" in err

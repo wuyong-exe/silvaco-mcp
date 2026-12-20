@@ -13,12 +13,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from silvaco_mcp import cli
 from silvaco_mcp.config import Settings
 from silvaco_mcp.exec.api import read_results, run_deck
 from silvaco_mcp.exec.extract import read_dat_curve, read_extract
 from silvaco_mcp.fields import STRUCTURE_FIELDS, describe_structure_code
 from silvaco_mcp.log import read_curves
-from silvaco_mcp.structure import read_structure
+from silvaco_mcp.structure import read_structure, slice_layer
 
 from helpers import require_example
 
@@ -98,7 +99,17 @@ def test_diodeex06_3d_end_to_end(
         deviation = float(np.max(np.abs(ours.signal(code).values - expected))) / scale
         assert deviation < 1e-5, f"码 {code} 跨版本相对差 {deviation:.2e}"
 
-    # 结果出口：3D 不出图，只给摘要与材料分层统计
+    # 3D 切片：层优先展开；diodeex06 的场量确有层间差异（材料只有一套截面）
+    layer0 = slice_layer(structure, 0)
+    layer1 = slice_layer(structure, 1)
+    assert layer0.dimension == 2 and layer1.dimension == 2
+    assert layer0.node_count == 336 and layer1.node_count == 336
+    assert layer0.triangle_count == 600
+    assert any("第 1/16 层" in note for note in layer0.diagnostics)
+    assert np.any(layer0.field(100) != layer1.field(100))
+    assert np.any(layer0.field(103) != layer1.field(103))
+
+    # 结果出口：read_results 默认不出图，只给摘要与材料分层统计
     read = read_results(case="d3-diode", settings=settings)
     assert read["ok"], read
     assert read["structure"]["dimension"] == 3
@@ -109,6 +120,30 @@ def test_diodeex06_3d_end_to_end(
     assert read["structure"]["layer_materials"][0]["materials"] == {"3": 336}
     kinds = {png["kind"] for png in read["pngs"]}
     assert not (kinds & {"materials", "field"}), read["pngs"]
+
+    # CLI 显式切层：材料图 + 场量云图；场量按层取（code 100 差异 → PNG 不同）
+    out_dir = tmp_path / "slices"
+    assert cli.main([
+        "inspect", str(case_dir / "diodeex06.str"),
+        "--png", str(out_dir / "out.png"),
+        "--z-layer", "1", "--field", "100",
+    ]) == 0
+    mat1 = out_dir / "slice-materials-z1.png"
+    fld1 = out_dir / "slice-field-z1.png"
+    assert mat1.is_file() and mat1.stat().st_size > 0
+    assert fld1.is_file() and fld1.stat().st_size > 0
+
+    assert cli.main([
+        "inspect", str(case_dir / "diodeex06.str"),
+        "--png", str(out_dir / "out2.png"),
+        "--z-layer", "2", "--field", "100",
+    ]) == 0
+    mat2 = out_dir / "slice-materials-z2.png"
+    fld2 = out_dir / "slice-field-z2.png"
+    assert mat2.is_file() and mat2.stat().st_size > 0
+    assert fld2.is_file() and fld2.stat().st_size > 0
+    assert mat1.read_bytes() == mat2.read_bytes(), "材料图只有一套截面数据（可相同）"
+    assert fld1.read_bytes() != fld2.read_bytes(), "场量必须按层重取"
 
 
 def test_exp_examples_parse(tmp_path: Path, examples_root: Path) -> None:
