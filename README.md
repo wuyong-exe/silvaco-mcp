@@ -190,4 +190,4 @@ NOTICE                                    第三方参考与许可声明
 
 ## 许可证
 
-待定。第三方参考（TonyPlotPy，MIT）见 [NOTICE](NOTICE)。
+[MIT License](LICENSE) © 2026 wuyong-exe。第三方参考（TonyPlotPy，MIT）见 [NOTICE](NOTICE)。
