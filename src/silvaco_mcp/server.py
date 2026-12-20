@@ -4,7 +4,8 @@
 这样不启动 MCP 也能测，也能被 CLI 复用。
 
 信任边界：``run_deck`` 执行的是调用方提供的 deck，等价于以当前用户权限
-运行任意仿真脚本。本服务只应在可信的本地环境使用。
+运行任意仿真脚本。本服务只应在可信的本地环境使用；不要把本服务暴露给
+不可信 agent / 网络 / prompt（prompt injection 可诱导执行任意 deck）。
 """
 
 from __future__ import annotations
@@ -36,7 +37,9 @@ mcp = FastMCP(
     "silvaco-mcp",
     instructions=(
         "Silvaco TCAD 工具层。detect_silvaco / check_deck 只读；"
-        "run_deck 会以当前用户权限执行你提供的 deck，请确保内容可信。"
+        "run_deck 会以当前用户权限执行调用方提供的 deck；"
+        "请仅用于可信本地环境，不要把本服务暴露给不可信 agent / 输入"
+        "（prompt injection 可诱导任意 deck 执行）。"
     ),
 )
 
@@ -91,7 +94,9 @@ def run_deck(
     ``force=True`` 允许运行多求解器 deck（默认拒绝：启动器无法在工具间切换）。
     ``wait=True`` 会阻塞到作业结束（最长 ``wait_timeout_s``），适合手工调试。
 
-    注意：这会在本机以当前用户权限运行 Silvaco 求解器。
+    注意：这会在本机以当前用户权限运行 Silvaco 求解器，等价于运行任意仿真
+    脚本；仅用于可信本地环境，不要把不可信 prompt/deck 直接交给本工具
+    （prompt injection 可诱导任意 deck 执行）。
     """
     return _run_deck(
         deck_path=deck_path,

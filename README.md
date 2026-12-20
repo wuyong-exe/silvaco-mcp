@@ -8,6 +8,8 @@ It ships in two forms — an **MCP Server** (for agents) and a **CLI** (for huma
 
 > This project is not affiliated with Silvaco Inc. and contains no Silvaco software, license files, or simulation outputs. Silvaco, Atlas, Athena, TonyPlot, and DeckBuild are trademarks of their respective owners. Third-party references are listed in [NOTICE](NOTICE).
 
+> **Security warning**: `run_deck` executes a caller-supplied deck with your user privileges — equivalent to running an arbitrary simulation script. Treat prompts, decks and outputs as untrusted input; prompt injection can induce arbitrary deck execution. Do not expose this MCP server to untrusted agents or networks; use it only in a trusted local environment. See [Security boundary](#security-boundary).
+
 ---
 
 ## Why this exists
@@ -26,7 +28,7 @@ Design rationale and measured evidence are in [DESIGN.md](DESIGN.md). For capabi
 
 ## Quick start
 
-**Requirements**: Python ≥ 3.10; depends on `numpy` and `matplotlib`.
+**Requirements**: Python ≥ 3.10; depends on `numpy`, `matplotlib`, and `mcp>=1.27,<2`.
 **Parsing and rendering do not require Silvaco.** Only actually running a simulation needs a locally installed and licensed Silvaco.
 
 ```bash
@@ -219,7 +221,7 @@ Full boundaries and evidence anchors are in [skills/COVERAGE.md](skills/COVERAGE
 | **Unvalidated** | No anchor; a reference deck is required (R4) |
 | **Unsupported** | Solver / statement / geometry model is out of scope |
 
-Currently: **Validated** (thermal oxidation, etch, CMP, diode I-V, MOS Id-Vg, 1D structures) / **Read-validated** (AC, transient, 3D, `.exp`) / **Partially validated** (implant, diffusion, pipeline) / **Unvalidated** (lithography, stress, breakdown, optoelectronic-beam-thermal-mixedmode).
+Currently: **Validated** (thermal oxidation, diode I-V, MOS Id-Vg, 1D structures) / **Read-validated** (AC, transient, 3D, `.exp`) / **Partially validated** (etch, CMP — local acceptance materials not included, so not externally reproducible; implant, diffusion, pipeline) / **Unvalidated** (lithography, stress, breakdown, optoelectronic-beam-thermal-mixedmode).
 
 > **"Read-validated" does not mean newly written decks in those areas have physical backing.**
 > The latter still requires a recipe or a reference deck; derived values stay `unverified`.
@@ -275,7 +277,7 @@ skills/
 
 ## Security boundary
 
-`run_deck` executes a caller-supplied deck, which is **equivalent to running an arbitrary simulation script with the current user's privileges**. This service should only be used in a trusted local environment.
+`run_deck` executes a caller-supplied deck, which is **equivalent to running an arbitrary simulation script with the current user's privileges**. Treat prompts, decks and generated outputs as untrusted input: prompt injection can induce arbitrary deck execution. This service should only be used in a trusted local environment and must not be exposed to untrusted agents or networks without an external sandbox and access control.
 
 ---
 
@@ -301,8 +303,8 @@ NOTICE                                    third-party references and license not
 
 ## Versioning
 
-- Documentation wrap-up version: **v1.0** (capability boundaries and the deferred list are in the "v1.0 wrap-up" section of [DESIGN.md](DESIGN.md)).
-- The **package version in `pyproject.toml` is `0.1.0`**, managed independently of the documentation version.
+- Documentation release version: **v1.0.0** (capability boundaries and the deferred list are in the "v1.0 wrap-up" section of [DESIGN.md](DESIGN.md)).
+- The **package version in `pyproject.toml` is `1.0.0`**, aligned with the initial `v1.0.0` release tag.
 
 ---
 

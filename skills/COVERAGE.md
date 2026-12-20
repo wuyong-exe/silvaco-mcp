@@ -25,14 +25,14 @@
 | 领域 | 场景 | 状态 | 锚 / 证据 | 对应测试 | 备注 |
 |---|---|---|---|---|---|
 | athena-process | 热氧化（鸟嘴） | **已验证** | `tests/data/birdbeak_benchmark.json`（tol 0.012；消耗比 0.452 vs 0.44） | `tests/test_benchmark.py` | 用户 deck + 手动 TonyPlot 复盘 |
-| athena-process | 刻蚀（湿法/RIE） | **已验证** | 07keshi 9 张手动 TonyPlot 参考图；9/9 `.str` 逐字节一致 | 本地验收材料（未入库） | 纯几何 `.str` |
-| athena-process | CMP 软抛光 | **已验证** | blind3 独立核查 120/120；重跑闸门 12/12 | 本地验收材料（未入库） | 证据链覆盖率 60/60 |
+| athena-process | 刻蚀（湿法/RIE） | **部分验证（1 例）** | 07keshi 9 张手动 TonyPlot 参考图；9/9 `.str` 逐字节一致 | 本地验收材料（未入库） | 仅本地人工复核；公开树未附材料、外部不可复跑，按部分验证处理 |
+| athena-process | CMP 软抛光 | **部分验证（1 例）** | blind3 独立核查 120/120；重跑闸门 12/12 | 本地验收材料（未入库） | 仅本地人工复核；公开树未附材料、外部不可复跑，按部分验证处理 |
 | athena-process | 注入（`implant`） | **部分验证（1 例）** | `aniiex04` 同 deck 重跑 vs 官方 `aniiex04_1.dat`：逐点最大相对差 3.4e-6；剂量积分 9.99975e12 vs 声明 1e13 | `tests/test_profile1d_e2e.py` | 语料 432 deck；只验单次注入 + 1D 产物；bca/monte 变体未验；新写 deck 仍 R4 |
 | athena-process | 扩散（`diffus`） | **部分验证（1 例）** | `andfex09`：砷剂量积分 2.93e15 vs 声明 3e15（±10%），两步扩散产物可解析/可出剖面 | `tests/test_profile1d_e2e.py` | 语料 404 deck；无官方数值剖面锚，只验守恒与可读性；新写 deck 仍 R4 |
 | athena-process | 光刻（illumination/layout/…） | **未验证** | 参考 deck + 人工复核 | — | 语料约 60 deck |
 | athena-process | 应力（stress） | **未验证** | 参考 deck + 人工复核 | — | 语料 28 deck |
 | atlas-dc | diode I-V | **已验证** | `diode.ideality@1` 解析自证 | `tests/test_recipes.py` | 低注入区适用 |
-| atlas-dc | MOS Id-Vg / Vt | **已验证** | `tests/data/mos1ex01_benchmark.json`（Vt tol 0.2 V，官方 5.22.1.R） | `tests/test_vt.py`、`tests/test_m5_e2e.py` | 跨版本容差从宽 |
+| atlas-dc | MOS Id-Vg / Vt | **已验证** | `tests/data/mos1ex01_benchmark.json`（Vt tol 0.2 V，官方 5.22.1.R） | `tests/test_vt.py`、`tests/test_m5_e2e.py` | 跨版本容差从宽；`test_m5_e2e` 为已知偶发（单跑可过），核心数值基准在 `test_vt.py` 静态夹具 |
 | atlas-dc | 交流（`solve ac`） | **读取已验证** | `mesfetex02`：S 参数直读 + 跨版本 33 码 × 21 频点最大相对差 1e-8；同版本重跑数值逐点相同（仅时间戳行不同） | `tests/test_ac.py`、`tests/test_ac_e2e.py` | `analysis="ac"`，频点码 40，S 码 `811/911…822/922`；默认横轴 40 + S11/S21 实虚部、`log_x`。读取/分类/出图/复数原语（Y 矩阵、Y→S、无源/互易）已验证；**新写 AC deck 的物理结论仍需配方或参考 deck**；无内置配方，派生量一律 `unverified` |
 | atlas-dc | 瞬态（`solve tran`/transient，含 `tfinal`/`tstep`/`tstop`/`ramptime` 时间步进） | **读取已验证** | `optoex03`：18 码 × 14 点最大相对差 4e-11；同版本重跑数值逐点相同、仅时间戳行不同（备选长锚 451 s，198 点 / 10 码） | `tests/test_transient.py`、`tests/test_transient_e2e.py` | 按码 61（Time）判定；默认横轴 61。缺 61 且 deck 含时间步进 → `suspected_transient=True`，**默认出图拒绝猜横轴**（DC 段也保守拒绝），显式 `x_code` 可出图。原语（稳态/上升/下降/过冲/调节）已验证但结果 `unverified`；**新写 deck 仍需参考 deck**；**重跑闸门比解析值，不比 sha256** |
 | atlas-dc | 击穿 / 碰撞电离（`impact`） | **未验证** | 参考 deck + 人工复核 | — | 无解析锚 |
@@ -61,9 +61,9 @@
 | 含 `loop` | 63 |
 | 含 `assign` | 25 |
 
-> "能启动 73.9%" ≠ "能做对"。能力分档（上表除方法论行外）：**已验证**（热氧化、刻蚀、
-> CMP、diode I-V、MOS Id-Vg、1D 结构）/ **读取已验证**（AC、瞬态、3D、`.exp`；
-> 其中 3D 部分支持：按 z 层切片出图（不做体渲染/等值面/表面指标）、`surface_profile` 拒绝）/ **部分验证（1 例）**（注入、扩散、
+> "能启动 73.9%" ≠ "能做对"。能力分档（上表除方法论行外）：**已验证**（热氧化、
+> diode I-V、MOS Id-Vg、1D 结构）/ **读取已验证**（AC、瞬态、3D、`.exp`；
+> 其中 3D 部分支持：按 z 层切片出图（不做体渲染/等值面/表面指标）、`surface_profile` 拒绝）/ **部分验证（1 例）**（刻蚀、CMP——本地验收材料未入库；注入、扩散、
 > pipeline）/ **未验证**（光刻、应力、击穿/碰撞电离、光电-beam-thermal-mixedmode）/
 > **不支持**（`extract`、`loop`/`assign`、其他求解器）。
 > 方法论规程登记（不是新物理能力）：探针（cheap proxy）、受控退化（收敛排错）。

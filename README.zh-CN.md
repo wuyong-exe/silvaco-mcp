@@ -8,6 +8,8 @@
 
 > 本项目与 Silvaco Inc. 无关联，不包含 Silvaco 软件、授权文件或仿真产物。Silvaco、Atlas、Athena、TonyPlot、DeckBuild 等为其各自权利人的商标。第三方参考见 [NOTICE](NOTICE)。
 
+> **安全警告**：`run_deck` 以当前用户权限执行调用方提供的 deck，等价于运行任意仿真脚本。请把 prompt、deck 与生成产物视为不可信输入；prompt injection 可诱导任意 deck 执行。不要把本 MCP 服务暴露给不可信 agent 或网络，仅在可信本地环境使用。详见[安全边界](#安全边界)。
+
 ---
 
 ## 为什么做这个
@@ -28,7 +30,7 @@ MCP 负责"可靠执行 + 证据链"，Skill 层负责"实验设计与验证知�
 
 ## 快速开始
 
-**环境**：Python ≥ 3.10；依赖 `numpy`、`matplotlib`。
+**环境**：Python ≥ 3.10；依赖 `numpy`、`matplotlib`、`mcp>=1.27,<2`。
 **解析与渲染不需要 Silvaco**；只有真正跑仿真才需要本机已安装并授权的 Silvaco。
 
 ```bash
@@ -233,8 +235,8 @@ cases/<case>/
 | **未验证** | 无锚，需参考 deck（R4） |
 | **不支持** | 求解器 / 语句 / 几何模型不在能力内 |
 
-当前：**已验证**（热氧化、刻蚀、CMP、diode I-V、MOS Id-Vg、1D 结构）/
-**读取已验证**（AC、瞬态、3D、`.exp`）/ **部分验证**（注入、扩散、pipeline）/
+当前：**已验证**（热氧化、diode I-V、MOS Id-Vg、1D 结构）/
+**读取已验证**（AC、瞬态、3D、`.exp`）/ **部分验证**（刻蚀、CMP——本地验收材料未入库、外部不可复跑；注入、扩散、pipeline）/
 **未验证**（光刻、应力、击穿、光电-beam-thermal-mixedmode）。
 
 > **"读取已验证" ≠ 新写这些领域的 deck 已有物理背书。**
@@ -296,7 +298,8 @@ skills/
 ## 安全边界
 
 `run_deck` 执行的是调用方提供的 deck，**等价于以当前用户权限运行任意仿真脚本**。
-本服务只应在可信的本地环境中使用。
+请把 prompt、deck 与生成产物视为不可信输入：prompt injection 可诱导任意 deck 执行。
+本服务只应在可信的本地环境中使用；未经外部沙箱与访问控制，不得暴露给不可信 agent 或网络。
 
 ---
 
@@ -321,8 +324,8 @@ NOTICE                                    第三方参考与许可声明
 
 ## 版本说明
 
-- 文档结项版本：**v1.0**（能力边界与延后清单见 [DESIGN.md](DESIGN.md) 的「v1.0 结项段」）
-- `pyproject.toml` 中的**包版本为 `0.1.0`**，与文档结项版本独立管理
+- 文档发布版本：**v1.0.0**（能力边界与延后清单见 [DESIGN.md](DESIGN.md) 的「v1.0 结项段」）
+- `pyproject.toml` 中的**包版本为 `1.0.0`**，与首个 `v1.0.0` 发布标签对齐
 
 ---
 
