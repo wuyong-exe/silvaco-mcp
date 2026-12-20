@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -331,7 +332,8 @@ def read_structure(path: Path | str) -> Structure:
                     "用于把 n 记录挂到层；未写入字段码表"
                 )
             diagnostics.append(
-                "3D 结构：2D 表面轮廓/材料图/云图不适用；本轮 3D 不出图"
+                "3D 结构：2D 表面轮廓/材料图/云图不适用；"
+                "切片需按 z 层（inspect --png --z-layer <n>）"
             )
         else:
             for node_id, values in node_values.items():
@@ -357,7 +359,7 @@ def read_structure(path: Path | str) -> Structure:
             prisms = len(p_records)
             diagnostics.append(
                 f"3D 结构：使用 c 记录 z 坐标（{node_count} 个节点）；"
-                "2D 表面轮廓/材料图/云图不适用；本轮 3D 不出图"
+                "2D 表面轮廓/材料图/云图不适用；非 Z 层叠网格不支持按层切片"
             )
         if skipped_sentinels:
             diagnostics.append(
@@ -436,6 +438,85 @@ def read_structure(path: Path | str) -> Structure:
     )
     _check_magnitudes(structure)
     return structure
+
+
+def slice_layer(structure: Structure, layer: int) -> Structure:
+    """把 3D 层叠结构按 z 层（0-based）取出一张 2D 切片视图。
+
+    节点按 layer-major 展开：``index = layer * base_count + base``；
+    ``triangles`` / ``triangle_regions`` / ``region_materials`` 是截面级
+    （直接复用），``fields`` / ``node_materials`` 按展开索引切片。
+    切片视图 ``dimension=2``，可交给现有 2D 渲染器复用（不改渲染函数）。
+    """
+    if structure.dimension != 3:
+        raise ValueError(
+            f"slice_layer 只支持 3D 结构，收到 dimension={structure.dimension}"
+        )
+    if structure.xyz is None or structure.xyz.ndim != 2 or structure.xyz.shape[1] < 3:
+        raise ValueError("3D 结构缺少 xyz 坐标，无法按层切片")
+    if not isinstance(layer, (int, np.integer)) or isinstance(layer, bool):
+        raise ValueError("层号必须是整数（0-based）")
+
+    total = structure.node_count
+    z_values = structure.xyz[:, 2]
+    # 层优先展开：连续同 z 的块大小必须一致，且 z 层不重复出现
+    unique_z: list[float] = []
+    block_sizes: list[int] = []
+    for value in z_values:
+        z = float(value)
+        if not unique_z or not np.isclose(z, unique_z[-1], rtol=0.0, atol=1e-12):
+            if z in unique_z:
+                raise ValueError(
+                    "3D 结构的 z 层不是连续分层（非层优先展开），无法按层切片"
+                )
+            unique_z.append(z)
+            block_sizes.append(1)
+        else:
+            block_sizes[-1] += 1
+    if len(set(block_sizes)) != 1 or not block_sizes:
+        raise ValueError("3D 结构的 z 块大小不一致（非层优先展开），无法按层切片")
+    n_layers = len(unique_z)
+    base_count = block_sizes[0]
+    if base_count * n_layers != total:
+        raise ValueError("3D 结构节点数与 z 层数不匹配，无法按层切片")
+    if (
+        structure.triangles.size
+        and int(structure.triangles.max()) >= base_count
+    ):
+        raise ValueError(
+            "3D 结构的 triangles 索引超出截面节点范围（不是层叠截面），无法按层切片"
+        )
+    if int(layer) < 0 or int(layer) >= n_layers:
+        raise ValueError(
+            f"层号超出范围：收到 0-based {int(layer)}，共 {n_layers} 层"
+            f"（CLI --z-layer 用 1..{n_layers}）"
+        )
+
+    layer_index = int(layer)
+    start = layer_index * base_count
+    indices = np.arange(start, start + base_count, dtype=np.int64)
+    z = unique_z[layer_index]
+    fields = {
+        code: structure.fields[code][indices].copy()
+        for code in structure.field_codes
+        if code in structure.fields
+    }
+    diagnostics = (
+        f"3D 第 {layer_index + 1}/{n_layers} 层切片（z={z:.4g}）；"
+        "按 2D 渲染；不含体渲染/等值面/表面指标",
+    )
+    return replace(
+        structure,
+        node_ids=np.arange(1, base_count + 1, dtype=np.int64),
+        xy=structure.xy[indices].copy(),
+        fields=fields,
+        node_materials=structure.node_materials[indices].copy(),
+        dimension=2,
+        xyz=None,
+        depth=None,
+        prisms=0,
+        diagnostics=diagnostics,
+    )
 
 
 def _check_magnitudes(structure: Structure) -> None:
